@@ -189,7 +189,14 @@ TEST_CASE_METHOD(JuceFixture, "Real-time: processBlock non alloca", "[plugin][re
 
 TEST_CASE("Il contatore di allocazioni funziona", "[realtime]")
 {
-    cs::test::ScopedAllocationCheck check;
-    auto p = std::make_unique<int>(42);
-    CHECK(check.count() == 1);
+    // Chiamata diretta a operator new: a differenza di un'espressione new, il compilatore
+    // non può eliminarla (clang elimina le coppie new/delete inutilizzate, es. make_unique).
+    std::size_t counted = 0;
+    {
+        cs::test::ScopedAllocationCheck check;
+        void* p = ::operator new(64);
+        counted = check.count();
+        ::operator delete(p);
+    }
+    CHECK(counted == 1);
 }
