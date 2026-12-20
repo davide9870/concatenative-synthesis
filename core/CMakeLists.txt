@@ -1,0 +1,10 @@
+# Libreria core: nessuna dipendenza da JUCE né dalla GUI.
+add_library(cs_core STATIC
+    src/Parameters.cpp
+    src/SpeakerLayouts.cpp
+)
+target_include_directories(cs_core PUBLIC include)
+target_compile_features(cs_core PUBLIC cxx_std_20)
+set_target_properties(cs_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_options(cs_core PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>)
