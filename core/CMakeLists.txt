@@ -8,3 +8,10 @@ target_compile_features(cs_core PUBLIC cxx_std_20)
 set_target_properties(cs_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(cs_core PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>)
+
+# Milestone 4: motore dei grani (kNN, trigger, inviluppi, filtro, transp, gain)
+target_sources(cs_core PRIVATE
+    src/synth/Knn.cpp
+    src/synth/SynthParams.cpp
+    src/synth/GrainEngine.cpp
+)
