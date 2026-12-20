@@ -10,7 +10,7 @@ dell'interfaccia in [`docs/design-spec.md`](docs/design-spec.md), regole di lavo
 |---|---|
 | `core/` | Libreria C++ senza JUCE: tabella dei parametri, layout degli altoparlanti, utilità DSP. Il motore (corpus, analisi, kNN, grani) crescerà qui. |
 | `plugin/` | `AudioProcessor` JUCE, APVTS, stato, editor (per ora generico). |
-| `cli/` | `cs-cli`: elenco dei parametri, layout, render offline di un WAV attraverso il processore. |
+| `cli/` | `cs-cli`: elenco dei parametri, layout, render offline di un WAV attraverso il processore, analisi del corpus ed esportazione dei descrittori. |
 | `tests/` | Test Catch2 (parametri, stato, bus, audio, assenza di allocazioni nel thread audio). |
 
 ## Compilare sul Mac (Apple Silicon)
@@ -46,6 +46,14 @@ Per Xcode: `cmake -S . -B build-xcode -G Xcode`.
 build/cli/cs_cli_artefacts/Release/cs-cli params --csv > params.csv
 build/cli/cs_cli_artefacts/Release/cs-cli layouts
 build/cli/cs_cli_artefacts/Release/cs-cli render --in in.wav --out out.wav --layout 1 --set OutputDirectEnable=On --set OutputDirect=-6
+
+# Milestone 2: importa file o cartelle in una voce, segmenta e analizza, esporta i descrittori
+build/cli/cs_cli_artefacts/Release/cs-cli analyze --in suoni/ --mode Onset \
+    --frames frames.csv --segments segments.csv --json voce1.json
+build/cli/cs_cli_artefacts/Release/cs-cli analyze --in a.wav --mode Chop --set ChopSegmentDuration=100 --sr 48000
+build/cli/cs_cli_artefacts/Release/cs-cli analyze --read voce1.json --segments segments.csv   # rilegge un JSON di voce
 ```
+
+`segments.csv` ha prima le 8 colonne del corpus di SKataRT (stesso ordine di `mubu.track`), poi tutti i 16 descrittori dei menu; `frames.csv` ha i descrittori per frame (hop 128, o 1024 per None).
 
 Nessun codice o binario IRCAM è incluso in questo repository.
