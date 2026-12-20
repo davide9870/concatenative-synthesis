@@ -1,0 +1,437 @@
+# PROMPT — Concatenative Synthesis (reimplementazione di SKataRT come plugin VST3)
+
+> Prompt per Claude Code. Lavora passo passo, spiegando cosa fai a ogni passaggio. Non procedere alla milestone successiva finché i test della milestone corrente non passano.
+
+## 0. Obiettivo
+
+Costruire un plugin audio **VST3** (macOS, Apple Silicon; host principale **Reaper**; decisione 2026-12-20: **niente AU**) chiamato **Concatenative Synthesis**, che reimplementa **SKataRT 1.8.1** (device Max for Live di IRCAM, derivato da CataRT-MuBu e MIMES) e **suona il più simile possibile all'originale**.
+
+Vincoli:
+- **Nessun codice, binario o libreria IRCAM** (MuBu, PiPo, spat5): solo codice scritto da zero. Il device originale serve **solo come riferimento di misura**.
+- Framework: **JUCE** (CMake), C++17 o successivo. Niente dipendenze AGPL (quindi **niente Essentia nel plugin**; Essentia si può usare solo negli script di confronto).
+- Per ora **attenersi alle funzioni di SKataRT**: nessuna funzione in più, salvo quelle elencate in §6 (adattamenti per VST/Reaper, descrittori aggiuntivi di CataRT e funzione Scatter).
+- Motore DSP separato dall'interfaccia e testabile senza GUI (libreria `core/` + test unitari + un eseguibile CLI di rendering offline).
+
+## 1. Materiale di riferimento
+
+- `SKataRT.amxd` **versione 1.8.1** (Max 9.0.7, MuBu/PiPo 1.10.18, spat5 5.3.5), device congelato. È l'unica versione di riferimento: non usare la 1.7.1.
+- Il device: patch principale + sottopatch `Skat.*`, `camu.*` già estratte in JSON. Da qui provengono tutti i parametri, gli intervalli, i default e i testi d'aiuto riportati sotto.
+- `cataRT-app-1_7.mxf`: CataRT standalone, solo come riferimento secondario.
+- Bozze dell'interfaccia (tela Design): artboard **A · Play — XY Control**, **A · Play — Live Audio**, **A · Analyze**, **A · Edit**, **A · Speaker Setup**. L'interfaccia va realizzata seguendo l'artboard A.
+- Documentazione IRCAM: quickstart SKataRT (pannelli A–F, flusso XY e Live Audio, definizione dei 4 descrittori).
+
+## 2. Architettura del motore
+
+### 2.1 Corpus e voci
+- Il corpus è diviso in **8 voci** (Voice 1–8). Ogni voce contiene uno o più file audio segmentati in **grani (unità)**.
+- Per voce: nome (dal file), attivazione (pallino), **Solo (S)**, **VoiceGain** (dB), **VoiceTransp** (semitoni), **VoicePan** (C = centro). Il pulsante numerato **Select** sceglie la voce su cui operano le viste Analyze ed Edit (`CorpusVoiceSelection`, 0–7).
+- **Clear** (Sound Corpus): svuota tutto il corpus. **R** (Voices): reset dei parametri delle voci.
+- Salvataggio del corpus: lettura/scrittura di un file JSON per voce (**Read/Write**). Lo stato del plugin (parametri + riferimenti ai file + segmentazione + descrittori) va salvato nello stato del progetto dell'host.
+- I file vengono ricampionati alla frequenza di lavoro (`@resamplefiles 1`).
+
+### 2.2 Segmentazione (vista Analyze)
+Modalità (`AnalyzeSelection`, default **Chop**):
+- **None**: il file intero è un unico grano.
+- **Chop**: segmenti di durata fissa. `ChopSegmentDuration` 0–5000 ms (default **250**), `ChopOffsetThreshold` (inizio del primo segmento) 0–1000 ms (default 0), `ChopQuantize` {1/128 … 1/1} (default **1/8**) per quantizzare la durata al tempo dell'host.
+- **Gate**: segmenti separati da silenzio. `GateOnsetThreshold` −70…+30 dB (default **−20**), `GateOffsetThreshold` −70…+30 dB (default **−40**), `GateDurationThreshold` (durata minima) 0–5000 ms (default 0), `GateMinimumOnsetInterval` 0–5000 ms (default **50**), `GateMaximumSegmentDuration` 0–10000 ms (default 0 = nessun limite). Opera sulla colonna Loudness.
+- **Onset**: segmenti agli attacchi. `OnsetOnsetThreshold` −70…+30 dB **relativi alla mediana** degli ultimi *Filter Size* frame (default **5**), `OnsetMedianFilterSize` (default **5**), `OnsetOffsetThreshold` dB assoluti (default **−70**), `OnsetDurationThreshold` (default 0), `OnsetMinimumOnsetInterval` (default **50 ms**), `OnsetMaximumSegmentDuration` (default **10000 ms**), `OnsetMarkStartOfBuffer` (forza un segmento all'inizio del file, default **on**). Opera sulla colonna Loudness.
+  - `OnsetDetectionCalculationMode` {**Mean**, Square, RMS} (default Mean) → attributo `onseg.odfmode`: come la funzione di rilevamento degli onset combina le colonne su cui lavora (qui una sola, la Loudness) prima del confronto con la mediana: media semplice, quadrato oppure valore RMS. **In SKataRT il menu è nascosto** (resta sempre su Mean). Implementa le tre modalità ma lascia Mean come default; nell'interfaccia può restare nascosto o andare in un menu avanzato.
+  - `OnsetPreset` {**Melodic**, Harmonic, Rhythmic} (default Melodic): menu visibile nella finestra Onset. Collegato a un oggetto `preset` che imposta in un colpo solo gli otto parametri Onset (soglia, soglia di fine, filtro mediano, intervallo minimo, durata minima e massima, inizio forzato, modalità ODF). **Nel device salvato il preset è vuoto**: i valori dei tre preset non si possono leggere dal file. **Va verificato** in Max: apri la vista Analyze in modalità Onset, scegli i tre preset uno alla volta e annota i valori di tutti i parametri (oppure scopri che il menu non ha effetto). Se il menu non ha effetto, implementalo comunque con valori proposti e chiedi conferma.
+- Comandi: **Analyze** (segmenta e analizza tutto), **Abort**, barra di avanzamento, **R** per tornare ai default. **Add/Replace** (`AnalyzeImportSampleMode`): i nuovi file si aggiungono o sostituiscono. **Sample**, **Folder** e drag & drop per importare.
+
+### 2.3 Analisi dei descrittori (corpus)
+Replicare la catena `pipo descr` con le stesse impostazioni:
+- finestra **2048** campioni, hop **128** (per Chop con dimensione 0: hop 1024), `minfreq 0`, **moments 2** (media e deviazione standard); per ogni segmento si salva la **media**.
+- Colonne per grano, in quest'ordine: **Duration, FrequencyMean, EnergyMean, PeriodicityMean, AC1Mean, LoudnessMean, CentroidMean, SpreadMean**.
+- Definizioni da implementare e poi tarare (§7): Energy (RMS/energia del frame), Loudness (in dB), Frequency e Periodicity con **YIN** (come `PiPoYin`, con downsampling e soglia), AC1 (primo coefficiente di autocorrelazione normalizzato), Centroid e Spread (momenti spettrali, Spread = radice della varianza), Duration (ms).
+- **Decisione: la Periodicity si calcola con YIN**, sia nel corpus sia nell'analisi live: periodicità = 1 − il minimo della funzione differenza cumulativa normalizzata (CMNDF) di YIN, limitata fra 0 e 1. La soglia `LivePeriodicityThresh` (0.68) decide quando il pitch è considerato valido. Il quickstart IRCAM, che parla di zero-crossing rate, non va seguito.
+- **Descrittori aggiuntivi di CataRT** (decisione: si aggiungono), calcolati con la stessa finestra e lo stesso hop e mediati per segmento:
+  - `NoteNumber`: nota MIDI dal pitch, 69 + 12·log2(f/440);
+  - `SpectralFlatness`: media geometrica / media aritmetica dello spettro di potenza (0–1);
+  - `HighFrequencyEnergy`, `MidFrequencyEnergy`: energia relativa in banda alta e media. **Leggi i limiti di banda nella patch di CataRT** (`cataRT-app-1_7.mxf`) prima di implementarli;
+  - `HighFrequencyContent`: HFC di Masri, Σ k·|X_k|²;
+  - posizione: `StartTime` (inizio del segmento nel file, ms), `Voice` (voce del corpus), `UnitID`.
+
+  `CarrierFrequency`, `ModulationFrequency`, `ModulationAmplitude` e `FrequencyRatio` di CataRT sono parametri di corpora sintetici, non analisi audio: non vanno inclusi. I descrittori CataRT si tarano contro CataRT, non contro SKataRT.
+- **Tutti i descrittori sono selezionabili nell'interfaccia** (menu X, Y, Size e Color della vista Play), raggruppati in: SKataRT (Pitch, Periodicity, Loudness, Brightness, Duration); SKataRT calcolati ma prima nascosti (Energy, AC1, Spread); CataRT; Posizione. Size e Color hanno anche l'opzione *off*. Il kNN usa i due descrittori degli assi in XY Control, e i 4 descrittori live (Pitch, Periodicity, Loudness, Brightness) in Live Audio.
+
+### 2.4 Selezione dei grani (kNN)
+- Ricerca dei vicini nello spazio dei descrittori **normalizzati** (`scaling minmax`, oppure off) con **pesi** per descrittore.
+- `NavigationRadius` 0–100 % (default **0**): raggio entro cui scegliere a caso un grano. **Se zero**, si usano i `NavigationNeighbors` più vicini.
+- `NavigationNeighbors` 0–100 (default **0**): numero di vicini fra cui scegliere a caso. **Se zero**, tutti quelli nel raggio.
+- Scelta fra i candidati come `camu.random` (modalità first / random / urn; verificare quale usa SKataRT, presumibilmente urn o random).
+- `NavigationQuantize` {Off, 1/128 … 1/1} (default **Off**): quantizza al tempo il ritmo dei trigger in navigazione.
+- **R** (Navigation): reset ai default.
+
+### 2.5 Modalità di controllo (`ControlMode`, default **XY Control**)
+- **XY Control**: il target è il punto `NavigationX`, `NavigationY` (−1…+1, default 0) nella vista Play; si muove col mouse nella mappa o via automazione/MIDI. Gli assi scelgono il descrittore: `NavigationDescrX` (default **Pitch**), `NavigationDescrY` (default **Loudness**), `NavigationDescrSize` (default **Periodicity**), `NavigationDescrColor` (default **Brightness**): elenco completo dei descrittori in §2.3; Size e Color aggiungono *off*. Tooltip corretti: X sceglie la posizione X, Size la dimensione dei punti (i testi originali sono sbagliati, §8.1). Il cerchio arancione mostra il raggio.
+- **Live Audio**: il target sono i descrittori dell'audio in ingresso (grani scelti per somiglianza).
+  - `InputGain` −70…+30 dB (default 0); `InputMode` {L, R, LR} (default **L**); meter d'ingresso.
+  - Analisi live: `LiveWinSize` 5–1000 ms (default **40**), `LiveHopSize` 5–1000 ms (default **20**), `LivePeriodicityThresh` 0–1 (default **0.68**), mediana a 3 frame.
+  - `LiveDownsampling` {None, 2x, **4x**, 8x} (default 4x) → messaggio `descr.downsampling` (esponente 0–3) a `pipo~ descr`: il segnale viene sottocampionato di 2, 4 o 8 volte **prima del calcolo YIN** del pitch e della periodicità. Serve a ridurre il carico della CPU, ma abbassa la frequenza massima rilevabile (a 48 kHz con 4x il limite teorico è 6 kHz, ampiamente sopra la fascia utile del pitch) e la risoluzione. **In SKataRT non è visibile nell'interfaccia.** Implementalo identico (filtro anti-aliasing + decimazione prima di YIN), default 4x, nascosto o in un menu avanzato. Verifica anche quale downsampling usa l'analisi del **corpus**, dove l'attributo non è impostato esplicitamente e vale il default di `pipo descr`: i due valori devono coincidere con l'originale, altrimenti pitch e periodicità del corpus e dell'ingresso live non sono confrontabili. **Descriptor Analysis** (`LiveAnalysisActive`, default on) attiva la mappatura. Il display mostra in tempo reale Pitch (nota), Periodicity, Loudness (dB), Brightness (Hz).
+  - Pesi `LivePitchWeight`, `LivePeriodicityWeight`, `LiveLoudnessWeight`, `LiveBrightnessWeight` 0–1 (default 0.5). **Audio Type** (`LiveAudioType`, default **Harmonic**) è un preset dei pesi: **Melodic 1/1/0/0, Harmonic 0.5/0.5/0.5/0.5, Rhythmic 0/0/1/1** (ordine Pitch/Periodicity/Loudness/Brightness).
+  - **Calibrate** (`LiveCalibrate`): registra qualche secondo di input rappresentativo (buffer ~10 s, 50 Hz, 7 colonne) per adattare la mappatura alla gamma dei suoni in ingresso; si attiva, si aspetta, si disattiva. **R** accanto rimuove la calibrazione.
+
+### 2.6 Trigger (`TrigMode`, default **Fence**)
+Dai testi d'aiuto:
+- **Fence**: suona un grano ogni volta che ne viene selezionato uno diverso.
+- **Bow**: suona il grano corrente a ogni nuovo dato XY o audio in ingresso.
+- **Beat**: suona grani regolarmente, alla velocità di *Period* o *Sync*.
+- **BeatMove**: regolarmente, ma solo quando il grano cambia.
+- **Loop**: ripete in loop il grano corrente.
+- **LoopMove**: loop che cambia quando cambia il grano.
+
+Parametri:
+- `TrigBeatPeriod` 5–5000 ms (default **125**) e `TrigBeatPeriodVar` 0–100 % (variazione casuale). **Q** (`TrigBeatQuantize`) quantizza il periodo al tempo dell'host.
+- `PeriodMode` {Period, Sync}: in Beat/BeatMove sceglie fra periodo assoluto in ms e valore ritmico sincronizzato al trasporto; `SyncPeriod` {128n … 1nd} (default **16n**). **Period, Sync e Var sono attivi solo in Beat e BeatMove**: negli altri modi vanno mostrati disattivati.
+- **Chance** (`TriggerProbability`) 0–100 % (default 100): probabilità che il grano venga effettivamente suonato. In 1.8.1 è implementata **per voce e per trigger** (sottopatch `trigger-chance` di `Skat.ConcatVoice~`): a ogni trigger si estrae un intero casuale fra 0 e 10000; se è ≥ Chance × 100 la voce viene messa in mute per quel grano. Il trigger avviene comunque, quindi il ritmo e l'avanzamento non cambiano: il grano semplicemente non si sente. Il mute risultante è l'OR fra questo e il mute della voce nel Corpus Editor.
+
+### 2.7 Grano: inviluppo e riproduzione
+- `ReverseProbability` 0–100 % (default 0): probabilità di suonare il grano al contrario.
+- **Duration**: `EnvDuration` 5–5000 ms (default **250**) in modalità **Abs**, oppure `EnvDurationRelative` 1–200 % della segmentazione in modalità **Rel** (`EnvDurationMode`). `EnvDurationVar` 0–100 %.
+- `EnvAttack` 1–5000 ms (default **50**), `EnvRelease` 1–5000 ms (default **500**). **L** (`EnvLink`) collega attack e release.
+- Curve `EnvAttackCurve` e `EnvReleaseCurve` −1…+1 (default **1**; −1 lenta, 0 lineare, 1 veloce), usate dalla forma esponenziale.
+- **Q** (`EnvQuantize`) quantizza attack e release al tempo dell'host. **R** (`EnvReset`) per il reset.
+- **Regola quando Attack + Release superano la durata del grano** (con i default di SKataRT succede: 50 + 500 ms contro 250 ms): attack e release si riducono **in proporzione** fino a riempire esattamente la durata, senza sustain, mantenendo il loro rapporto; la durata non cambia mai. Prima di fissare la regola, verifica in SKataRT (render di un grano con questi valori, misura dell'inviluppo) e, se l'originale si comporta diversamente, segui l'originale e segnalalo.
+- `EnvShape` (default **trapezoid**), dal più morbido al più secco: **sine** (Hann positivo), **cosine** (equal-loudness per segnali non correlati), **trapezoid** (ampiezza lineare), **exponential** (curva regolabile). Il visualizzatore mostra il primo secondo dell'inviluppo reale.
+- Motore: polifonia come `mubu.concat~` (16), con `positionvar 3` e microtiming off. Verificare il significato esatto di `@varmetro` e `@positionvar`.
+
+### 2.8 Effetti per grano
+- **Filter** (`FiltActive`, default off). **Sei tipi** (`FiltType`) {Lowcut, Lowshelf, **Bell**, Notch, Highshelf, Highcut} (default Bell), implementati come biquad: passa-alto, shelving basso, peaking, notch, shelving alto, passa-basso. Misura la risposta di ciascun tipo in SKataRT (rumore bianco, grano fisso) per tarare pendenze e Q. `FiltFreq` 20–20000 Hz (default **1000**), `FiltQ` 0.1–10 (default **1**), `FGain` (`FiltGain`) −12…+12 dB, variazioni `FiltFreqVar` e `FiltQVar` 0–100 % per grano. **R** per il reset.
+- **Transp** −24…+24 semitoni, **quantizzata a 1/8 di semitono** (con Shift o frecce per la regolazione fine), `TranspVar` 0–100 %.
+- **Gain** −70…+30 dB (default 0), `GainVar` 0–100 %.
+- **R** (`TranspGainReset`) resetta Transp e Gain.
+
+### 2.9 Uscita e spazializzazione
+- **Direct** (`OutputDirectEnable` + `OutputDirect` −70…+30 dB): fa passare il suono d'ingresso all'uscita.
+- **Pan** (`OutputPan` −1…+1): azimut di ciascuna delle 8 voci del corpus. **Width** (`OutputWidth` 0–100, default **90**; in Live l'unità è "°"): larghezza dell'immagine stereo di ogni voce. **Da misurare** (§7.4): a quale azimut corrisponde Pan = ±1 (±90°? ±180°?) e se Width è in gradi (0–100°) o in percentuale di un angolo massimo. Una volta misurato, l'interfaccia mostra i valori in **gradi**. **Spread** (`OutputSpread` 0–100 %, default 0): dispersione del pan di ogni voce. Ognuno ha la sua variazione (`OutputPanVar`, `OutputWidthVar`, `OutputSpreadVar`).
+- **VarRate** (`OutputVarRate` 30–5000 ms, default **125**): velocità delle variazioni di Pan, Width e Spread; `OutputVarRateVar`; **Q** cerca il valore ritmico più vicino (1/4, 1/8, 1/16…).
+- **Smooth** (`OutputSmooth`): leviga le variazioni di Pan, Width e Spread.
+- **Mode (`OutputMode`) è rimosso** (decisione): in SKataRT sceglieva l'ordine dei canali (Pairwise per coppie stereo, Circular in cerchio), ma ora posizioni e ordine dei canali vengono dalla variante di layout scelta nello Speaker Setup.
+- **Panning (decisione: VBAP 2D con spread omni)**, l'equivalente più vicino a `spat5.pan~`:
+  - ogni voce stereo genera due sorgenti, a Pan − Width/2 e Pan + Width/2;
+  - ogni sorgente è panoramizzata con **VBAP 2D** fra le due casse adiacenti del layout, con guadagni a potenza costante;
+  - **Spread** miscela una parte del segnale della sorgente in modo uniforme su tutte le casse (come `/source/i/spread/omni`), mantenendo costante la potenza totale; Spread = 0 è una sorgente puntiforme, Spread = 100 % è completamente omni;
+  - in Stereo il VBAP si riduce a un pan a potenza costante fra le due casse a ±30°.
+
+  La mappatura di Pan e Width verso gli angoli va misurata (§7.4).
+- **Scatter: posizione pseudo-casuale per grano** (funzione nuova, non presente in SKataRT). All'avvio di ogni grano si estrae una posizione nel piano intorno a un punto centrale; il grano la mantiene per tutta la sua durata.
+  - Punto centrale: direzione = **Pan**, distanza dal centro della sala = **Distance** (0–100 %: 0 = centro, 100 % = sul cerchio delle casse).
+  - **Scatter** (0–100 % del raggio del cerchio delle casse): raggio dell'area intorno al punto centrale in cui cadono i grani. 0 = tutti i grani nel punto centrale (comportamento di SKataRT).
+  - **Distribuzione**: *uniforme* (i grani riempiono il cerchio) o *gaussiana* (si addensano verso il centro, con Scatter come deviazione standard ×2).
+  - Conversione per il panner: l'angolo della posizione dà l'azimut VBAP; la distanza dal centro della sala d determina lo spread omni del grano, aggiunto allo Spread globale: spread_grano = max(Spread, 1 − d). In questo modo un grano vicino al centro si sente da tutte le casse.
+  - Il generatore casuale è seminabile (**Seed**, con opzione *fisso* per avere sequenze ripetibili nei render).
+  - Scatter si somma alle variazioni lente di SKataRT (PanVar, WidthVar, SpreadVar a VarRate), che restano invariate. Con Scatter = 0 e Distance = 100 % il plugin si comporta esattamente come SKataRT.
+  - Interfaccia: nella sezione Output, dopo VarRate, tre controlli: knob **Distance**, knob **Scatter**, menu **Uniform/Gauss**. In Speaker Setup, nella vista dall'alto, mostra in trasparenza il punto centrale e il cerchio di Scatter.
+- **R** (`OutputReset`).
+
+### 2.10 Envelope follower (indipendente dalla modalità di controllo)
+`EnvelopeFollow` on/off applica all'uscita il livello dell'audio in ingresso. `EnvFollowSharpness` −1…+1 (valori bassi comprimono la curva di guadagno, valori alti rendono più rapidi attack e release), `EnvFollowGate` −99…0 dB, `EnvFollowAttack` 0.5–5000 ms (default **1**), `EnvFollowRelease` 5–5000 ms (default **50**), meter **Out**.
+
+## 3. Parametri dell'host
+
+Tutti i parametri sopra diventano parametri automatizzabili (`AudioProcessorValueTreeState`) con gli stessi intervalli, unità e default. Mantieni gli stessi nomi (es. `TrigMode`, `EnvDuration`) per mappare facilmente gli snapshot di SKataRT. Per le curve non lineari usa lo stesso esponente dei parametri Live (`parameter_exponent`: 3.333 per i tempi 5–5000 ms, 3.0 per Attack e Release, 4.333 per FiltFreq, 3.45 per FiltQ). Il controllo XY va esposto come parametri `NavigationX` e `NavigationY`, utilizzabili anche via MIDI learn.
+
+### 3.1 Decisioni della Milestone 1 (2026-12-20)
+- ID dei parametri = nomi Live dell'Appendice A; elenco completo in `core/src/Parameters.cpp` (`cs-cli params --csv` lo esporta).
+- Dove l'Appendice A riporta intervalli illeggibili ("One / Two / Three…") valgono i valori del §2: `InputGain` −70…+30 dB (0), `FiltFreq` 20–20000 Hz (1000), `FiltQ` 0.1–10 (**default 1**, non "Two"), `FiltGain` −12…+12 dB (0), `Gain` −70…+30 dB (0), `GainVar` 0–100 % (0), `Transp` −24…+24 st (0), `TranspVar` 0–100 % (0).
+- Parametri per voce: `VoiceGain0..7` −70…+30 dB, `VoiceTransp0..7` −24…+24 st, `VoicePan0..7` −1…+1 (C = 0), più `VoiceActive0..7` e `VoiceSolo0..7`. Intervalli **provvisori**, da misurare nel device.
+- `OnsetMedianFilterSize`: massimo provvisorio 100 (il device non lo indica).
+- I pulsanti Arm/Trigger e i reset (Clear, Analyze, Abort, R, Q, Store, Zoom, Select Last, Read/Write…) sono comandi dell'interfaccia, non parametri automatizzabili. Esclusi dall'APVTS anche `CorpusWindow`, `OpenEditor`, `OutputRouting`, `OutputMode`, `OutputChannels` (§6), il meter `EnvFollowerOutenv` e i dati `Voice*Dict` / calibrazione, che vanno nello stato.
+- Parametri nuovi: `SpeakerLayout` (Stereo, 4.0, 8.0 centro frontale, 8.0 coppia frontale a coppie, 8.0 coppia frontale circolare, 7.0 + Cb; non automatizzabile), `OutputDistance` 0–100 % (100), `OutputScatter` 0–100 % (0), `OutputScatterDistribution` {Uniform, Gauss}, `ScatterSeed` 0–65535 (non automatizzabile), `ScatterSeedFixed`.
+- Menu dei descrittori: Pitch, Periodicity, Loudness, Brightness, Duration (ordine di SKataRT), poi Energy, AC1, Spread, poi i descrittori CataRT e di posizione; Size e Color aggiungono *off* in fondo.
+- Angoli proposti per 7.0 + Cb (da confermare): L/R ±30°, C 0°, Lss/Rss ±90°, Lrs/Rrs ±150°, Cb 180°. L'ottagono con coppia frontale in ordine circolare parte da −22.5° e gira in senso orario.
+
+## 4. Interfaccia (seguire l'artboard A)
+
+Finestra unica di circa 1520 × 652 px, stile Ableton Live scuro: barra del device con pallino di accensione, pannelli con bordo nero, knob ad arco arancione (blu per Duration, Width, Spread, Chance), riquadri di variazione sotto i knob, pulsanti piccoli circolari **R**, **Q**, **L**.
+
+- **Colonna sinistra (Corpus Editor integrato)**: Sound Corpus con Clear; le 8 voci; Navigation (knob X e Y, Radius, Neighb., Quantize).
+- **Centro**: tab **Play / Analyze / Edit** e vista **quadrata**, identica in XY e in Live Audio.
+  - Play: menu X, Y, Size, Color; i punti hanno posizione, dimensione e colore dati dai descrittori scelti.
+  - Analyze: voce selezionata, Clear, Sample File/Folder (Add o Replace), Corpus File (Read/Write), Segmentation Mode, parametri della modalità scelta, Analyze/Abort, Progress.
+  - Edit: tabella dei grani della voce (ID, Sample, Active, Beg, End, Gain, Transp); Selection Store, Play, Auto, Loop, Snap (taglio sullo zero più vicino), Monitor dB; Begin, End, Gain, Transp del grano selezionato; forma d'onda con zoom reset; **Select Last grain** (seleziona l'ultimo grano suonato).
+- **Colonna destra**, dall'alto:
+  1. Control Mode, Env Follow, Trigger Mode;
+  2. Live Audio (sempre visibile, attenuato in XY Control);
+  3. Reverse, Duration, Attack, Release, curve exp., con il visualizzatore Envelope;
+  4. Filter, Transp e Gain;
+  5. Output: Speakers + **Setup…**, R; Direct; **Smooth a sinistra di Pan**; Pan, Width, Spread e VarRate equidistanti; Distance, Scatter e Uniform/Gauss; un meter per canale con il numero sotto.
+- **Speaker Setup** (finestra modale, come in Panoramix):
+  - layout **Stereo** (±30°), **4.0** (±45°, ±135°, ordine L R Ls Rs);
+  - **8.0** con varianti: ottagono con centro frontale (0°, 45° … −45°, ordine circolare); ottagono con coppia frontale (±22.5°, ±67.5°, ±112.5°, ±157.5°), con ordine a coppie L/R oppure circolare; 7.0 più centro posteriore (L R C Lss Rss Lrs Rrs Cb);
+  - tabella con x, y, z, azimut, elevazione, distanza e canale, più la vista dall'alto. Azimut 0° = fronte, valori positivi verso destra.
+
+  Il numero di canali di uscita del plugin segue il layout scelto.
+
+## 5. Bus e formato del plugin
+- Plugin di tipo **effetto con ingresso audio** (stereo in) e uscita multicanale (2, 4 o 8 secondo il layout), più ingresso MIDI per l'automazione e il controllo XY. Verificare con Reaper che il routing multicanale funzioni (in Reaper l'instradamento si fa con la matrice di routing, quindi niente Audio To Track).
+- Thread audio senza allocazioni né lock; analisi offline e caricamento file su thread di lavoro.
+
+## 6. Adattamenti rispetto a SKataRT (gli unici ammessi)
+- Rimossi: **Output Routing / Audio To Track** (specifici di Live; in Reaper c'è la matrice) e **Float** (la finestra del Corpus Editor è integrata).
+- Il riferimento al tempo e al trasporto di Live diventa il tempo e il trasporto dell'host (`AudioPlayHead`).
+- `OutputChannels` (2–16, anche dispari) è sostituito dai layout Stereo, 4.0 e 8.0 dello Speaker Setup, e **Mode** (Pairwise/Circular) è rimosso (l'ordine dei canali è nella variante di layout).
+- Aggiunti i **descrittori di CataRT** (§2.3) e la funzione **Scatter** (§2.9).
+
+## 7. Taratura contro l'originale
+
+Claude prende il controllo del Mac (computer use) per far girare Max e SKataRT e generare i riferimenti.
+
+1. **Descrittori**: una patch Max fa passare la cartella di suoni di test per `mubu.process` con le stesse impostazioni ed esporta, per frame e per segmento, le 8 colonne e i marker. Il plugin, con la CLI, esporta gli stessi dati. Metriche per colonna: correlazione di Spearman, errore residuo dopo una regressione lineare, errore sulle medie per segmento. I segmenti devono coincidere (onset entro ±1 hop).
+2. **Selezione**: stesse sequenze di target e stessi pesi → percentuale di indici scelti identici, con radius/neighbors fissi e scelta deterministica.
+3. **Sintesi**: render con tutte le variazioni a 0, probabilità al 100 %, un grano fisso → null test e confronto spettrale per ciascuna forma d'inviluppo, filtro e trasposizione.
+4. **Panning**: misura dei guadagni per altoparlante in funzione di Pan, Width e Spread.
+
+Produci un report (CSV + grafici) a ogni iterazione. Le tolleranze si decidono insieme dopo la prima misura.
+
+## 8. Incoerenze: decisioni e verifiche
+1. **Testi d'aiuto errati** (`NavigationDescrX` dice "Y position", `NavigationDescrSize` dice "color"): il comportamento reale è corretto, sono sbagliati solo i testi. Nel plugin i tooltip vanno scritti giusti.
+2. **Filtri**: sono **sei** (vedi §2.8); il testo d'aiuto originale, che ne elenca cinque, è incompleto.
+3. **Unità di Pan e Width**: da misurare (§7.4), poi in interfaccia si mostrano in gradi.
+4. **Periodicity**: si usa **YIN** (§2.3).
+5. **Descrittori**: si calcolano ed espongono tutti, più quelli di CataRT (§2.3).
+6. **Radius = 0 e Neighbors = 0** (entrambi default; ciascuno, a zero, rimanda all'altro). **Va verificato** così:
+   - In Max, apri SKataRT in XY Control con un corpus di test noto (es. 3 file, Chop 250 ms) e attiva il `print knn-OUT` che esiste già in `camu.select` (oppure aggiungi un `print` all'uscita di `mubu.knn`).
+   - Con il target fisso, prova le quattro combinazioni: (Radius 0, Neighbors 0), (0, 5), (10 %, 0), (10 %, 5). Per ciascuna registra quanti candidati restituisce `mubu.knn` e quale grano viene scelto, su 50 trigger.
+   - Ipotesi da confermare: con (0, 0) viene restituito **un solo candidato, il più vicino** (k = 1). Se è così, implementa questo comportamento; altrimenti replica quello misurato.
+   - Aggiungi un test unitario che fissi il comportamento delle quattro combinazioni.
+7. **Più "quantize"**: si trovano in Navigation › Quantize; Trigger Mode › Q accanto a Period; Trigger Mode › Period/Sync con il menu dei valori ritmici; Envelope › Q accanto alle curve exp.; Output › Q accanto a VarRate; Analyze › Chop › Quantize. Verifica in SKataRT (Beat con Period 125 ms e Navigation Quantize 1/8 attivi insieme, render e misura degli istanti di trigger) quale valore prevale fra Navigation Quantize e Period/Sync, e implementa la stessa precedenza.
+8. **Inviluppo più lungo del grano**: regola in §2.7.
+9. **Mode (Pairwise/Circular)**: **rimosso**. L'ordine dei canali è definito dalla variante di layout nello Speaker Setup (§2.9).
+10. **Width e Spread su più altoparlanti**: **VBAP 2D con spread omni** (§2.9). Va comunque tarato su `spat5.pan~` (§7.4) misurando i guadagni per cassa in Stereo, 4.0 e 8.0 al variare di Pan, Width e Spread.
+
+## 9. Milestone
+1. Scheletro JUCE (VST3), parametri, stato, build e caricamento in Reaper.
+2. Corpus, importazione, segmentazione (None, Chop, Gate, Onset) e analisi dei descrittori + CLI di esportazione.
+3. Taratura dei descrittori (§7.1).
+4. kNN, navigazione e modalità XY; motore dei grani con trigger, inviluppi, filtro, transp e gain; taratura (§7.2–7.3).
+5. Live Audio (analisi, pesi, preset, calibrazione) ed envelope follower.
+6. Uscita multicanale (VBAP), Speaker Setup, meter e Scatter; taratura del panning (§7.4).
+7. Interfaccia completa (artboard A) e viste Play, Analyze, Edit.
+8. Test finali in Reaper, profilazione della CPU e report di confronto.
+
+## Appendice A — Report delle funzionalità estratte da SKataRT 1.8.1
+
+Nota: i parametri (nomi, intervalli, default, testi d'aiuto) sono identici fra la 1.7.1 e la 1.8.1; le differenze della 1.8.1 sono la Chance per voce (§2.6), il mute instradato alle singole voci e due correzioni nel Corpus Editor (informazioni sui file per indice di buffer, cursore del raggio in unità dei dati).
+
+Generato automaticamente dal device (`SKataRT.amxd`, patch principale): nome del parametro Live, intervallo, unità, default e testo d'aiuto originale (in inglese, come nell'Info View di Live). È il riferimento per nomi, intervalli e default del plugin. Dove il testo d'aiuto è sbagliato è segnalato in §8.
+
+### Corpus e voci
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `CorpusClear` | Arm / Trigger | Arm | Click to clear all sounds from corpus. |
+| `CorpusView` | Play / Analyze / Edit | Play | Choose corpus views: -> /Play for XY view -> /Analyse for adding, segmenting, and analyzing sounds -> /Edit for segment editing |
+| `CorpusVoiceSelection` | 1 / 2 / 3 / 4 / 5 / 6 / 7 / 8 | 1 | Choose which voice is selected for Analyze and Edit modes. |
+| `CorpusVoicesReset` | Off / On | Off | Reset parameters to default values. |
+| `CorpusWindow` | Off / On | On | Activate to switch to enable floating window mode (always on top). |
+| `OpenEditor` | Arm / Trigger | Arm | Click here to open corpus browsing and editing window. In this window you can import and segment sound files into grains, and view and play grains with the mouse. |
+| `Voice1Dict` | 0 … |  | — |
+| `Voice2Dict` | 0 … |  | — |
+| `Voice3Dict` | 0 … |  | — |
+| `Voice4Dict` | 0 … |  | — |
+| `Voice5Dict` | 0 … |  | — |
+| `Voice6Dict` | 0 … |  | — |
+| `Voice7Dict` | 0 … |  | — |
+| `Voice8Dict` | 0 … |  | — |
+
+### Analyze (importazione e segmentazione)
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `AnalyzeImportSampleMode` | Add / Replace | Add | Click to choose add mode: -> Add: next files or folders are added to the corpus, -> Replace next files or folders replace existing files. |
+| `AnalyzeLoadFolder` | Arm / Trigger | Arm | Click to choose a folder to be added to the corpus. After adding, choose the segmentation mode and click on "Analyze" for timbral analysis. |
+| `AnalyzeLoadSample` | Arm / Trigger | Arm | Click to choose an audio file to be added to the corpus. After adding, choose the segmentation mode and click on "Analyze" for timbral analysis. |
+| `AnalyzeSelection` | None / Chop / Gate / Onset | Chop | Click to choose segmentation mode: *None:* import the sound file as a whole. *Chop:* cut sound file into equal-sized segments every given ms. *Gate:* cut sound file into segments separated by silence. *Onset:* cut sound file by onsets. |
+| `AnalyzeVoiceClear` | Arm / Trigger | Arm | Cick to clear selected voice. |
+| `AnalyzeVoiceReadWrite` | Read / Write | Read | -> Read: load a JSon corpus file into the selected voice. -> Write: write selected voice to JSon corpus file. |
+| `ChopAbort` | Arm / Trigger | Arm | Press to abort analysis. |
+| `ChopAnalyze` | Arm / Trigger | Arm | Press to segment and analyze all sounds in the corpus. |
+| `ChopOffsetThreshold` | 0 … 1000 ms | 0 | Drag up/down to change start time of first segment. |
+| `ChopQuantize` | 1/128 / 1/64 / 1/32 / 1/16 / 1/8 / 1/4 / 1/2 / 1/1 | 1/8 | Click to choose subdivision to quantize segment duration to current Live tempo. |
+| `ChopReset` | Arm / Trigger | Arm | Reset parameters to defaults. |
+| `ChopSegmentDuration` | 0 … 5000 ms | 250 | Drag up/down to change duration of segments for analysis. |
+| `GateAbort` | Arm / Trigger | Arm | Press to abort analysis. |
+| `GateAnalyze` | Arm / Trigger | Arm | Press to segment and analyze all sounds in the corpus. |
+| `GateDurationThreshold` | 0 … 5000 ms | 0 | Drag up/down to change the minimum segment duration. Only segments longer than this threshold are kept. |
+| `GateMaximumSegmentDuration` | 0 … 10000 ms | 0 | Drag up/down to change the maxmum size of a segment. The current segment will be ended at this time, and a new segment started. |
+| `GateMinimumOnsetInterval` | 0 … 5000 ms | 50 | Drag up/down to change the minimum time necessary between two segment onsets. |
+| `GateOffsetThreshold` | -70 … 30 dB | -40 | Drag up/down to change the level threshold to detect the end of a segment. |
+| `GateOnsetThreshold` | -70 … 30 dB | -20 | Drag up/down to change the level threshold to detect the start of a segment. |
+| `GateReset` | Arm / Trigger | Arm | Reset parameters to defaults. |
+| `NoneAbort` | Arm / Trigger | Arm | Press to abort analysis. |
+| `NoneAnalyze` | Arm / Trigger | Arm | Press to segment and analyze all sounds in the corpus. |
+| `OnsetAbort` | Arm / Trigger | Arm | Press to abort analysis. |
+| `OnsetAnalyze` | Arm / Trigger | Arm | Press to segment and analyze all sounds in the corpus. |
+| `OnsetDetectionCalculationMode` | Mean / Square / RMS | Mean | — |
+| `OnsetDurationThreshold` | 0 … 5000 ms | 0 | Drag up/down to change the minimum segment duration. Only segments longer than this threshold are kept. |
+| `OnsetMarkStartOfBuffer` | Off / On | On | Activate to force a segment start at the beginning of the sound file. |
+| `OnsetMaximumSegmentDuration` | 0 … 10000 ms | 10000 | Drag up/down to change the maxmum size of a segment. The current segment will be ended at this time, and a new segment started. |
+| `OnsetMedianFilterSize` | 0 …  int | 5 | Drag up/down to change the number of frames to calculate the running median level for the Onset Threshold. |
+| `OnsetMinimumOnsetInterval` | 0 … 5000 ms | 50 | Drag up/down to change the minimum time necessary between two segment onsets. |
+| `OnsetOffsetThreshold` | -70 … 30 dB | -70 | Drag up/down to change the level threshold for detecting the end of a segment in dB (absolute). |
+| `OnsetOnsetThreshold` | -70 … 30 dB | 5 | Drag up/down to change the level threshold for detecting an onset in dB relative to the median level of the last Filter Size frames. |
+| `OnsetPreset` | Melodic / Harmonic / Rhythmic | Melodic | — |
+| `OnsetReset` | Arm / Trigger | Arm | Reset parameters to defaults. |
+
+### Edit
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `EditActive` | Off / On | On | Selects wether the selected sample is active in the corpus or not. When unactivated, the sample won't be searched by the audio browsing system. |
+| `EditAutoPlay` | Off / On | On | Enables/disables the auto-playing of the sample being selected. |
+| `EditBeg` | 0 … 1e+06 ms | 0 | Sets the start-position of the sample selection. |
+| `EditEnd` | 0 … 1e+06 ms | 0 | Sets the end-position of the sample selection. |
+| `EditGain` | -70 … 30 dB | 0 | Sets the gain (in deciBels) of the selected sample. |
+| `EditLoop` | Off / On | Off | Enables/disables the playing of the selected sample as a loop. |
+| `EditMonitorGain` | -70 … 30 dB | 0 | Sets the level (in decibels) of the monitoring of the selected sample. |
+| `EditPlay` | Off / On | Off | Plays/stops the selected sample. |
+| `EditSelectLast` | Arm / Trigger | Arm | Selects the last grain that was played so far. |
+| `EditSnapToZero` | Off / On | Off | Forces selection to nearest 0-amplitude positions. |
+| `EditStore` | Arm / Trigger | Arm | Stores changes of editing parameters's values. |
+| `EditTransp` | -24 … 24 st | 0 | Sets the transposition (in semi-tones) of the selected sample. |
+| `EditZoom` | Arm / Trigger | Arm | Resets the waveform zooming. |
+
+### Navigation / vista Play
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `NavigationDescrColor` | Pitch / Periodicity / Loudness / Brightness / Duration / off | Brightness | Choose which timbral characteristic (audio descriptor) determines the displayed color of the sound grains. |
+| `NavigationDescrReset` | Off / On | Off | Reset parameters to default values. |
+| `NavigationDescrSize` | Pitch / Periodicity / Loudness / Brightness / Duration / off | Periodicity | Choose which timbral characteristic (audio descriptor) determines the displayed color of the sound grains. |
+| `NavigationDescrX` | Pitch / Periodicity / Loudness / Brightness / Duration | Pitch | Choose which timbral characteristic (audio descriptor) determines the Y position of the sound grains. |
+| `NavigationDescrY` | Pitch / Periodicity / Loudness / Brightness / Duration | Loudness | Choose which timbral characteristic (audio descriptor) determines the Y position of the sound grains. |
+| `NavigationNeighbors` | 0 … 100 int | 0 | Drag up/down to set the number of nearest grains from which one will be randomly chosen. If zero, output all in radius. |
+| `NavigationQuantize` | Off / 1/128 / 1/64 / 1/32 / 1/16 / 1/8 / 1/4 / 1/2 / 1/1 | Off | Choose rhythmic value to quantize the trigger rate of grains to. |
+| `NavigationRadius` | 0 … 100 % | 0 | Drag up/down to set the radius for selection of nearest grains from which one will be randomly chosen. If zero, output the number of grains given by the Neighbours parameter. |
+| `NavigationReset` | Off / On | Off | Reset parameters to default values. |
+| `NavigationX` | -1 … 1 float | 0 | Drag up/down to change target X position in the corpus play window for selecting closest grains. |
+| `NavigationY` | -1 … 1 float | 0 | Drag up/down to change target Y position in the corpus play window for selecting closest grains. |
+
+### Control Mode e ingresso
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `ControlMode` | XY Control / Live Audio | XY Control | Choose between the two control modes XY Control and Live Audio: -> XY Control: grains are selected and triggered via MIDI messages or moving the mouse in the Corpus Editor window. -> Live Audio: grains are selected by similarity to incoming audio. |
+| `InputGain` | One / Two / Three / Four / Five | One | Input level for /Live Audio/ control mode. |
+| `InputMode` | L / R / LR | L | Select input channel for /Live Audio/ control mode. |
+
+### Live Audio
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `LiveAnalysisActive` | Off / On | On | Switch mapping from live input audio to corpus on. |
+| `LiveAnalysisCalibration` | 0 … |  | — |
+| `LiveAnalysisCalibrationReset` | Arm / Trigger | Arm | Reset (remove) calibration. |
+| `LiveAnalysisIsCalibrated` | off / on | off | — |
+| `LiveAnalysisReset` | Arm / Trigger | Arm | Reset all parameters to default values. |
+| `LiveAudioType` | Melodic / Harmonic / Rhythmic | Harmonic | Choose preset for descriptor weights. |
+| `LiveBrightnessWeight` | 0 … 1 float | 0.5 | Importance of brightness in mapping from live input audio to corpus. |
+| `LiveCalibrate` | Off / On | Off | Record a short duration of representative input audio to adapt the live audio control mapping to its range of sounds. |
+| `LiveDownsampling` | None / 2x / 4x / 8x | 4x | — |
+| `LiveHopSize` | 5 … 1000 int | 20 | Analysis window rate in milliseconds. |
+| `LiveLoudnessWeight` | 0 … 1 float | 0.5 | Importance of loudness in mapping from live input audio to corpus. |
+| `LivePeriodicityThresh` | 0 … 1 float | 0.68 | Threshold for periodicity between 0 and 1. |
+| `LivePeriodicityWeight` | 0 … 1 float | 0.5 | Importance of periodicity in mapping from live input audio to corpus. |
+| `LivePitchWeight` | 0 … 1 float | 0.5 | Importance of pitch in mapping from live input audio to corpus. |
+| `LiveWeightsReset` | Arm / Trigger | Arm | Reset all parameters to default values. |
+| `LiveWinSize` | 5 … 1000 int | 40 | Analysis window size in milliseconds. |
+
+### Env Follow
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `EnvFollowAttack` | 0.5 … 5000 ms (esp. 3.33333) | 1 | Envelope follower attack time. |
+| `EnvFollowGate` | -99 … 0 dB | -99 | Envelope follower gate level. |
+| `EnvFollowRelease` | 5 … 5000 ms (esp. 3.33333) | 50 | Envelope follower release time. |
+| `EnvFollowSharpness` | -1 … 1 float | 0 | Envelope follower curve sharpness. Lower values will compress the gain curve and create less amplitude modulation, higher values will make attack/release faster. |
+| `EnvFollowerOutenv` | -99 … 12 dB |  | Envelope follower level display. |
+| `EnvelopeFollow` | Off / On | Off | Switch on/off the envelope follower that applies the level from live input audio to the output audio, independent of the control mode. |
+
+### Trigger
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `PeriodMode` | Period / Sync | Period | In Beat or BeatMove modes, switch between absolute trigger period in ms or trigger with a time value synchronous to Live's transport. |
+| `ReverseProbability` | 0 … 100 % | 0 | Probability to play grain in reverse 0 – 100% |
+| `SyncPeriod` | 128n / 64n / 32nt / 64nd / 32n / 16nt / 32nd / 16n / 8nt / 16nd / 8n / 4nt / 8nd / 4n / 2nt / 4nd / 2n / 1nt / 2nd / 1n / 1nd | 16n | Choose rhythmic value for the trigger rate of grains. |
+| `TrigBeatPeriod` | 5 … 5000 ms (esp. 3.33333) | 125 | Trigger period for *Beat* or *BeatMove* modes. |
+| `TrigBeatPeriodVar` | 0 … 100 % | 0 | Random variation of trigger period for *Beat* or *BeatMove* modes in percentage of period. |
+| `TrigBeatQuantize` | Arm / Trigger | Arm | Quantize period to Live's current tempo. |
+| `TrigMode` | Bow / Fence / Beat / BeatMove / Loop / LoopMove | Fence | The trigger mode determines how and when the currently selected grain is played: *Fence* plays a grain whenever a different one is selected. *Bow* triggers the current grain each time XY or audio input is received. *Beat* triggers grains regularly with a rate given by the /Period/ or /Sync/ parameter. *Beat Move* triggers regularly when the grain changes. *Loop* mode loops the current grain. *Loop Move* loops when the grain changes. |
+| `TriggerProbability` | 0 … 100 % | 100 | Probability that grain is actually triggered 0 – 100% |
+
+### Inviluppo del grano
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `EnvAttack` | 1 … 5000 ms (esp. 3) | 50 | Envelope attack time. |
+| `EnvAttackCurve` | -1 … 1 float | 1 | Exponential envelope attack curve (-1 is slow, 0 is linear, 1 is fast). |
+| `EnvDuration` | 5 … 5000 ms (esp. 3.33333) | 250 | Duration of played grain, either absolute in ms or relative in percent to the segmentation. |
+| `EnvDurationMode` | Abs / Rel | Abs | Switch between absolute or relative (in percent of the segmentation) duration of played grain. |
+| `EnvDurationRelative` | 1 … 200 % | 100 | Duration of played grain, either absolute in ms or relative in percent to the segmentation. |
+| `EnvDurationVar` | 0 … 100 % | 0 | Random variation of duration of played grain, in percent of duration. |
+| `EnvLink` | Off / On | Off | Link envelope attack and release time. |
+| `EnvQuantize` | Arm / Trigger | Arm | Quantize envelope attack and release time to current Live tempo. |
+| `EnvRelease` | 1 … 5000 ms (esp. 3) | 500 | Envelope release time. |
+| `EnvReleaseCurve` | -1 … 1 float | 1 | Exponential envelope release curve (-1 is slow, 0 is linear, 1 is fast). |
+| `EnvReset` | Arm / Trigger | Arm | Reset all parameters to default values. |
+| `EnvShape` | sine / cosine / trapezoid / exponential | trapezoid | Envelope shape, from smooth to snappy: positive sine (hanning window), cosine shape (equal loudness for non-correlated signals), trapezoid (linear amplitude), exponential (with adjustable curve) |
+
+### Filtro
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `FiltActive` | Off / On | Off | Per-grain filter on/off. |
+| `FiltFreq` | One / Two / Three / Four / Five | 1000 | Per-grain filter frequency. |
+| `FiltFreqVar` | 0 … 100 % | 0 | Per-grain filter frequency random variation in percent of frequency. |
+| `FiltGain` | One / Two / Three / Four / Five | One | Per-grain filter gain. |
+| `FiltQ` | One / Two / Three / Four / Five | Two | Per-grain filter resonance. |
+| `FiltQVar` | 0 … 100 % | 0 | Per-grain filter resonance random variation in percent of resonance. |
+| `FiltReset` | Arm / Trigger | Arm | Reset all parameters to default values. |
+| `FiltType` | Lowcut / Lowshelf / Bell / Notch / Highshelf / Highcut | Bell | Per-grain filter type: -> highpass -> highshelf -> resonant -> bandstop -> lowpass |
+
+### Transp e Gain
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `Gain` | One / Two / Three / Four / Five | One | Change the playback gain of grains. |
+| `GainVar` | One / Two / Three / Four / Five | One | Grain gain random variation in percent of gain. |
+| `Transp` | One / Two / Three / Four / Five | One | Grain transposition in semi-tones, quantized in eighth-halftone-steps (use Shift or cursor up/down for fine tuning). |
+| `TranspGainReset` | Arm / Trigger | Arm | Reset all parameters to default values. |
+| `TranspVar` | One / Two / Three / Four / Five | One | Grain transposition random variation in percent of transposition. |
+
+### Output
+
+| Parametro | Intervallo / opzioni | Default | Funzione (testo d'aiuto) |
+|---|---|---|---|
+| `OutputChannels` | 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 10 / 11 / 12 / 13 / 14 / 15 / 16 | 2 | Sets the number of output channels through which to play the audio synthesis. |
+| `OutputDirect` | -70 … 30 dB | 0 | Sets the gain of the direct (input) sound when Direct switch is enabled. |
+| `OutputDirectEnable` | Off / On | Off | When engaged, lets the input sound pass to the output of the device. |
+| `OutputMode` | Pairwise / Circular | Pairwise | Toggles the panning mode. In Circular mode, speakers (i.e. outputs) are ordered so that they form a circle. In Pairwise mode, speakers are ordered by stereo pairs. Pairwise mode is generally more convenient within Live, as all output routings are handled by Live as stereo pairs. |
+| `OutputPan` | -1 … 1 ° | 0 | Sets the azimuth (in degrees) of each of the 8 Corpus voices. |
+| `OutputPanVar` | 0 … 100 % | 0 | Sets the amount of variation of the pan parameter. |
+| `OutputReset` | Arm / Trigger | Arm | Reset all parameters to default values. |
+| `OutputRouting` | Display / Hide | Display | Displays the Output Routing pane. Output Routing lets you route the multichannel audio output of the device as stereo pairs to any available stereo audio track and/or hardware dac. |
+| `OutputSmooth` | Off / On | Off | Enables/disables smoothing of variations of Pan, Width & Spread parameters. |
+| `OutputSpread` | 0 … 100 ° | 0 | Sets the amount of pan-spreading of each of the 8 corpus voices. |
+| `OutputSpreadVar` | 0 … 100 % | 0 | Sets the amount of variation of the Spread parameter. |
+| `OutputVarRate` | 30 … 5000 ms (esp. 3.33333) | 125 | Sets the rate (in milliseconds) of the variations of the Pan, Width & Spread parameters. |
+| `OutputVarRateQuantize` | Arm / Trigger | Arm | Looks for the closest tempo-relative time value for VarRate (4th, 8th, 16th...). |
+| `OutputVarRateVar` | 0 … 100 % | 0 | Sets the variation of the VarRate parameter. |
+| `OutputWidth` | 0 … 100 ° | 90 | Sets the width (in degrees) of the stereo image of each of the 8 stereo Corpus voices. |
+| `OutputWidthVar` | 0 … 100 % | 0 | Sets the amount of variation of the Width parameter. |
+
+### Parametri per voce (Corpus Editor)
+
+`VoiceGain`, `VoicePan`, `VoiceTransp` con indici da `[0]` a `[7]` (una terna per ciascuna delle 8 voci), presenti negli snapshot. Intervalli da misurare nel device: nelle finestre del Corpus Editor appaiono come guadagno in dB, trasposizione in semitoni e pan (C = centro).
+
+### Catena interna (dalle patch)
+
+- Analisi del corpus: `mubu.process … descr:<chop|gate|onseg>` con `@descr.winsize 2048 @descr.hopsize 128 @descr.minfreq 0 @descr.moments 2`; Onset: `@onseg.colindex 4 @onseg.threshold 5 @onseg.filtersize 5`; Gate: `@gate.colindex 4 @gate.threshold -20 @gate.offthresh -40`; Chop: `@chop.size 250` (oppure 0 con hop 1024 = file intero).
+- Colonne del corpus: `Duration FrequencyMean EnergyMean PeriodicityMean AC1Mean LoudnessMean CentroidMean SpreadMean`.
+- Selezione: `mubu.knn` con `scaling minmax|off` e `weights`; `camu.random` con strategie first, random, urn.
+- Sintesi: `mubu.concat~ 16 … @positionvar 3 @varmetro 1 @autotrigger 1 @duplicatechannels 1 @microtiming 0`.
+- Analisi live: `pipo~ descr @descr.moments 2` → `pipo median @median.size 3`; calibrazione in un buffer di 10 s a 50 Hz, 7 colonne.
+- Spazializzazione: `spat5.pan~ @inputs 18 @outputs N @mc 1`; per sorgente `/source/i/az` e `/source/i/spread/omni`; azimut degli altoparlanti `/speakers/az` ricalcolati in base a Channels e Mode.
