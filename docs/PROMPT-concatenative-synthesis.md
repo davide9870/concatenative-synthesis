@@ -47,9 +47,9 @@ Replicare la catena `pipo descr` con le stesse impostazioni:
 - **Decisione: la Periodicity si calcola con YIN**, sia nel corpus sia nell'analisi live: periodicità = 1 − il minimo della funzione differenza cumulativa normalizzata (CMNDF) di YIN, limitata fra 0 e 1. La soglia `LivePeriodicityThresh` (0.68) decide quando il pitch è considerato valido. Il quickstart IRCAM, che parla di zero-crossing rate, non va seguito.
 - **Descrittori aggiuntivi di CataRT** (decisione: si aggiungono), calcolati con la stessa finestra e lo stesso hop e mediati per segmento:
   - `NoteNumber`: nota MIDI dal pitch, 69 + 12·log2(f/440);
-  - `SpectralFlatness`: media geometrica / media aritmetica dello spettro di potenza (0–1);
-  - `HighFrequencyEnergy`, `MidFrequencyEnergy`: energia relativa in banda alta e media. **Leggi i limiti di banda nella patch di CataRT** (`cataRT-app-1_7.mxf`) prima di implementarli;
-  - `HighFrequencyContent`: HFC di Masri, Σ k·|X_k|²;
+  - `SpectralFlatness`: come in CataRT (`compute_desc.maxpat`): media geometrica / **somma** delle ampiezze |X_k| fra i bin **35 e 200** (FFT 2048, finestra di Hamming), quindi al massimo 1/166 (vedi §3.2);
+  - `HighFrequencyEnergy`, `MidFrequencyEnergy`: energia in banda alta e media, letta nella patch di CataRT (`compute_desc.maxpat`, preset 2): **HFE 5000–10000 Hz, MFE 50–1000 Hz**, bin = ⌈nfft·f/sr⌉, energia = winsize · Σ|X_k|² / nfft (assoluta, non relativa: vedi §3.2);
+  - `HighFrequencyContent`: come in CataRT, Σ k·|X_k| sulle **ampiezze** (k = 0 … nfft/2 − 1), non sulle potenze di Masri (vedi §3.2);
   - posizione: `StartTime` (inizio del segmento nel file, ms), `Voice` (voce del corpus), `UnitID`.
 
   `CarrierFrequency`, `ModulationFrequency`, `ModulationAmplitude` e `FrequencyRatio` di CataRT sono parametri di corpora sintetici, non analisi audio: non vanno inclusi. I descrittori CataRT si tarano contro CataRT, non contro SKataRT.
@@ -141,6 +141,29 @@ Tutti i parametri sopra diventano parametri automatizzabili (`AudioProcessorValu
 - Parametri nuovi: `SpeakerLayout` (Stereo, 4.0, 8.0 centro frontale, 8.0 coppia frontale a coppie, 8.0 coppia frontale circolare, 7.0 + Cb; non automatizzabile), `OutputDistance` 0–100 % (100), `OutputScatter` 0–100 % (0), `OutputScatterDistribution` {Uniform, Gauss}, `ScatterSeed` 0–65535 (non automatizzabile), `ScatterSeedFixed`.
 - Menu dei descrittori: Pitch, Periodicity, Loudness, Brightness, Duration (ordine di SKataRT), poi Energy, AC1, Spread, poi i descrittori CataRT e di posizione; Size e Color aggiungono *off* in fondo.
 - Angoli proposti per 7.0 + Cb (da confermare): L/R ±30°, C 0°, Lss/Rss ±90°, Lrs/Rrs ±150°, Cb 180°. L'ottagono con coppia frontale in ordine circolare parte da −22.5° e gira in senso orario.
+
+### 3.2 Decisioni e letture della Milestone 2 (2026-12-20)
+Lette nelle patch estratte da `SKataRT.amxd` (1.8.1) e `cataRT-app-1.7.mxf`:
+- **Chop**: `ChopQuantize` non agisce durante l'analisi: quando cambia, imposta `ChopSegmentDuration` alla durata della nota in ms al tempo corrente (`translate notevalues ms`). `ChopOffsetThreshold` → `chop.offset` (inizio del primo segmento). `ChopSegmentDuration` = 0 → un solo segmento dall'offset alla fine.
+- **None**: `chop.size 0` con hop **1024** (un segmento per file).
+- **Gate**: `@descr.unit samples`, `@gate.numcols 1`, colonna 4 (Loudness). Isteresi: si apre sopra `GateOnsetThreshold`, si richiude sotto `GateOffsetThreshold`.
+- **Onset**: `@prepad 0`, `@onseg.numcols 1`, colonna 4; nel patch `onseg.offthresh` vale −100 ma il parametro Live (−70) lo sovrascrive all'avvio. `OnsetDetectionCalculationMode` → `onseg.odfmode`. `OnsetPreset` è collegato a un oggetto `preset` **vuoto** (confermato): i valori vanno misurati in M3.
+- **Media per segmento** (`@<seg>.mean 1 @<seg>.stddev 0 @<seg>.duration 1`) su tutte le colonne; le colonne del corpus restano `Duration FrequencyMean EnergyMean PeriodicityMean AC1Mean LoudnessMean CentroidMean SpreadMean`.
+- **JSON per voce** (`Skat.MubuToDict.js`): chiavi `"<buffer da 1>"` con `filepath`, `filename` e `"<segmento da 0>": [active, level, transp, …dati della riga del track descr]`. Il plugin scrive lo stesso schema (dati = `startMs` + le 8 colonne) più un blocco `"cs"` con fine dei segmenti, impostazioni di segmentazione e i 16 descrittori. Legge anche un dict senza blocco `"cs"` (ricalcola i descrittori).
+- **CataRT** (`compute_desc.maxpat`, "Descriptor calculations by Julien Bloit"): FFT 2048 con finestra di Hamming; HFE 5000–10000 Hz e MFE 50–1000 Hz come energie assolute; HFC e Flatness sulle ampiezze |X_k|; Flatness fra i bin 35 e 200; Energy = Σx²/N; Loudness CataRT = max(−200, 10·log10 Energy); NoteNumber dal pitch YIN (formula di `ftom`). Il prompt chiedeva "energia relativa", HFC sulle potenze e flatness 0–1: **si segue CataRT**, perché questi descrittori si tarano contro CataRT.
+
+Scelte di Claude (provvisorie, da misurare in M3 contro `mubu.process`):
+- Ingresso dell'analisi: **mix mono** (media dei canali).
+- Frame: uno ogni hop a partire da 0, finestra di 2048 campioni con zeri oltre la fine del file; **istante del frame = inizio della finestra**. Con questa convenzione gli onset cadono fino a una finestra (46 ms) prima dell'attacco: in M3 si verifica se `pipo` data i frame all'inizio o al centro.
+- Un frame appartiene al segmento se il suo istante cade in [inizio, fine); segmento più corto di un hop → il frame che contiene l'inizio.
+- Energy = Σx²/N; Loudness = 10·log10(Energy) dB con minimo −120 dB.
+- YIN: downsampling per media (come `gbr.resample downmean` di CataRT) di **4×** nel corpus, soglia di periodicità **0.68** (CMNDF < 0.32), primo minimo sotto soglia altrimenti minimo globale, interpolazione parabolica; per i frame senza pitch valido la frequenza resta la stima migliore (non 0). In SKataRT il corpus non imposta `descr.downsampling` né `descr.threshold`: valgono i default di `pipo descr`, da misurare.
+- Centroid e Spread sullo spettro d'ampiezza (finestra di Hann, FFT 2048), in Hz. AC1 = r(1)/r(0) sul frame senza finestra.
+- Gate e Onset: decisioni frame per frame su Loudness; Onset confronta l'ODF con la mediana dei `OnsetMedianFilterSize` frame **precedenti**; `OnsetMaximumSegmentDuration` e `GateMaximumSegmentDuration` chiudono il segmento e ne aprono subito uno nuovo; la durata minima scarta i segmenti più corti. ODF con una sola colonna: Mean = valore, Square = quadrato, RMS = valore assoluto.
+- Ricampionamento: sinc con finestra di Kaiser (32 attraversamenti, β = 9), alla frequenza dell'host; al cambio di frequenza i file si ricaricano conservando segmenti e descrittori.
+- Stato dell'host: per ogni voce il JSON della voce nel nodo `Corpus`; all'apertura del progetto i file si ricaricano dai percorsi (se un file manca la voce resta vuota e l'errore si segnala).
+
+Da verificare in Max (M3): valori dei tre `OnsetPreset`; frequenza a cui `@resamplefiles 1` ricampiona i file (quella di Max/Live?); default di `descr.downsampling` e `descr.threshold`; istante dei frame; numero di frame a fine file; gestione dei file stereo; contenuto esatto della riga di `track 2 dump` scritta nel JSON.
 
 ## 4. Interfaccia (seguire l'artboard A)
 
