@@ -10,6 +10,9 @@ add_library(cs_core STATIC
     src/corpus/Json.cpp
     src/corpus/Corpus.cpp
     src/corpus/ToGrainCorpus.cpp
+    src/live/LiveInput.cpp
+    src/live/LiveAnalyzer.cpp
+    src/live/EnvelopeFollower.cpp
 )
 target_include_directories(cs_core PUBLIC include)
 target_compile_features(cs_core PUBLIC cxx_std_20)

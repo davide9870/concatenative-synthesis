@@ -1,12 +1,16 @@
 #pragma once
 
 #include "CorpusManager.h"
+#include "cs/live/EnvelopeFollower.h"
+#include "cs/live/LiveAnalyzer.h"
+#include "cs/live/LiveInput.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "cs/synth/GrainEngine.h"
 #include "cs/synth/SynthParams.h"
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -19,7 +23,7 @@ class ConcatSynthProcessor final : public juce::AudioProcessor
 {
 public:
     ConcatSynthProcessor();
-    ~ConcatSynthProcessor() override = default;
+    ~ConcatSynthProcessor() override;
 
     // AudioProcessor
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
@@ -53,6 +57,28 @@ public:
     // Corpus: importazione, segmentazione e analisi su thread di lavoro (Milestone 2).
     CorpusManager& getCorpusManager() noexcept { return corpusManager; }
 
+    // Live Audio (Milestone 5). Target per il kNN, aggiornato in processBlock (thread audio).
+    const live::LiveTarget& getLiveTarget() const noexcept { return liveAnalyzer.target(); }
+    // Guadagno dell'envelope follower per campione del blocco corrente (thread audio). Va applicato
+    // all'uscita del corpus (mc.*~ prima di OutputWindow), non al segnale Direct.
+    void applyEnvelopeFollower(juce::AudioBuffer<float>& corpusOut, int startSample, int numSamples) const noexcept;
+    const float* getEnvelopeGain() const noexcept { return envGain.data(); }
+
+    // Display e meter (qualsiasi thread).
+    std::array<float, live::kNumLiveDescr> getLiveDisplay() const noexcept { return liveAnalyzer.display(); }
+    float takeInputPeak() noexcept { return liveInput.takePeak(); }
+    float getEnvFollowerMeterDb() const noexcept { return envFollowerMeterDb.load(std::memory_order_relaxed); }
+    bool isLiveCalibrated() const noexcept { return liveAnalyzer.calibration().calibrated; }
+
+    // Comandi R della vista Live Audio (thread dei messaggi).
+    void resetLiveCalibration();  // LiveAnalysisCalibrationReset
+    void resetLiveAnalysis();     // LiveAnalysisReset: finestra, hop, downsampling, soglia
+    void resetLiveWeights();      // LiveWeightsReset
+    // Controlli periodici fuori dal thread audio: preset Audio Type, nuova configurazione
+    // dell'analisi live, memoria da liberare. Chiamato dal timer; pubblico per i test.
+    void updateLiveFromMessageThread();
+
+    static const juce::Identifier kLiveCalibrationId;
     // Thread dei messaggi: nuovo corpus per il motore dei grani (nullptr = vuoto).
     // La conversione dal corpus della Milestone 2 avviene prima, su un thread di lavoro.
     void setSynthCorpus(std::unique_ptr<synth::PreparedCorpus> corpus) { corpusExchange.publish(std::move(corpus)); }
@@ -67,6 +93,16 @@ public:
 
 private:
     void ensureCorpusNode();
+    void processLive(const juce::AudioBuffer<float>& input, int numSamples) noexcept;
+    live::LiveAnalysisConfig currentLiveConfig() const;
+    void setParamValue(const char* id, float value);
+
+    struct LiveTimer final : juce::Timer
+    {
+        explicit LiveTimer(ConcatSynthProcessor& p) : owner(p) {}
+        void timerCallback() override { owner.updateLiveFromMessageThread(); }
+        ConcatSynthProcessor& owner;
+    };
     void renderGrains(juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
@@ -76,6 +112,22 @@ private:
     std::atomic<float>* directGainDb = nullptr;
     juce::SmoothedValue<float> directGain;
 
+    // Live Audio ed envelope follower
+    live::LiveInput liveInput;
+    live::LiveAnalyzer liveAnalyzer;
+    live::EnvelopeFollower envFollower;
+    std::vector<float> liveMono, envGain; // preallocati in prepareToPlay
+    std::atomic<float> envFollowerMeterDb { -99.0f };
+    double liveSampleRate = 0.0;
+    int lastAudioType = -1;
+    LiveTimer liveTimer { *this };
+
+    struct LiveParamPtrs
+    {
+        std::atomic<float>*controlMode {}, *inputGain {}, *inputMode {}, *analysisActive {}, *calibrate {};
+        std::array<std::atomic<float>*, live::kNumLiveDescr> weights {};
+        std::atomic<float>*envOn {}, *envSharpness {}, *envGate {}, *envAttack {}, *envRelease {};
+    } lp;
     // Motore dei grani (Milestone 4)
     synth::GrainEngine engine;
     synth::CorpusExchange corpusExchange;
