@@ -27,9 +27,151 @@ float grainRadius(float t, bool sizeOff)
 
 // ---------------------------------------------------------------------------------------- CorpusPlayView
 
-CorpusPlayView::CorpusPlayView(UiContext& c) : ctx(c)
+// ---------------------------------------------------------------------------------------- RangeBar
+
+RangeBar::RangeBar(UiContext& c, const juce::String& mn, const juce::String& mx, bool vert)
+    : ctx(c), minId(mn), maxId(mx), vertical(vert)
+{
+    setName(mn);
+    setTooltip(ctx.help(mn) + "\nDrag the handles or the middle; double-click for the whole range.");
+    minAttachment = std::make_unique<juce::ParameterAttachment>(ctx.param(mn), [this](float v) {
+        lo = v * 0.01f;
+        repaint();
+    });
+    maxAttachment = std::make_unique<juce::ParameterAttachment>(ctx.param(mx), [this](float v) {
+        hi = v * 0.01f;
+        repaint();
+    });
+    minAttachment->sendInitialUpdate();
+    maxAttachment->sendInitialUpdate();
+    ctx.bind(mn);
+    ctx.bind(mx);
+}
+
+float RangeBar::fractionAt(juce::Point<float> p) const
+{
+    const auto r = getLocalBounds().toFloat();
+    const float f = vertical ? (r.getBottom() - p.y) / r.getHeight() : (p.x - r.getX()) / r.getWidth();
+    return juce::jlimit(0.0f, 1.0f, f);
+}
+
+void RangeBar::paint(juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat();
+    const float a = juce::jmin(lo, hi), b = juce::jmax(lo, hi);
+    g.setColour(colours::field.brighter(0.12f));
+    if (vertical)
+    {
+        const auto track = r.withSizeKeepingCentre(4.0f, r.getHeight());
+        g.fillRect(track);
+        const float y0 = r.getBottom() - b * r.getHeight(), y1 = r.getBottom() - a * r.getHeight();
+        g.setColour(colours::accent.withAlpha(0.8f));
+        g.fillRect(track.withY(y0).withBottom(y1));
+        juce::Path h;
+        h.addTriangle(r.getX(), y0 - 5.0f, r.getX(), y0 + 5.0f, r.getRight(), y0);
+        h.addTriangle(r.getX(), y1 - 5.0f, r.getX(), y1 + 5.0f, r.getRight(), y1);
+        g.setColour(colours::accent);
+        g.fillPath(h);
+    }
+    else
+    {
+        const auto track = r.withSizeKeepingCentre(r.getWidth(), 4.0f);
+        g.fillRect(track);
+        const float x0 = r.getX() + a * r.getWidth(), x1 = r.getX() + b * r.getWidth();
+        g.setColour(colours::accent.withAlpha(0.8f));
+        g.fillRect(track.withX(x0).withRight(x1));
+        juce::Path h;
+        h.addTriangle(x0 - 5.0f, r.getBottom(), x0 + 5.0f, r.getBottom(), x0, r.getY());
+        h.addTriangle(x1 - 5.0f, r.getBottom(), x1 + 5.0f, r.getBottom(), x1, r.getY());
+        g.setColour(colours::accent);
+        g.fillPath(h);
+    }
+}
+
+void RangeBar::mouseDown(const juce::MouseEvent& e)
+{
+    const float f = fractionAt(e.position);
+    const float len = vertical ? float(getHeight()) : float(getWidth());
+    const float grab = 8.0f / juce::jmax(1.0f, len);
+    if (std::abs(f - lo) <= grab && std::abs(f - lo) <= std::abs(f - hi))
+        drag = Drag::Low;
+    else if (std::abs(f - hi) <= grab)
+        drag = Drag::High;
+    else if (f > lo && f < hi)
+        drag = Drag::Both;
+    else
+        drag = f < lo ? Drag::Low : Drag::High;
+    grabFraction = f;
+    grabLo = lo;
+    grabHi = hi;
+    minAttachment->beginGesture();
+    maxAttachment->beginGesture();
+    mouseDrag(e);
+}
+
+void RangeBar::mouseDrag(const juce::MouseEvent& e)
+{
+    const float f = fractionAt(e.position);
+    float a = lo, b = hi;
+    constexpr float minSpan = 0.01f;
+    switch (drag)
+    {
+        case Drag::Low: a = juce::jlimit(0.0f, b - minSpan, f); break;
+        case Drag::High: b = juce::jlimit(a + minSpan, 1.0f, f); break;
+        case Drag::Both: {
+            const float d = juce::jlimit(-grabLo, 1.0f - grabHi, f - grabFraction);
+            a = grabLo + d;
+            b = grabHi + d;
+            break;
+        }
+        case Drag::None: return;
+    }
+    minAttachment->setValueAsPartOfGesture(a * 100.0f);
+    maxAttachment->setValueAsPartOfGesture(b * 100.0f);
+}
+
+void RangeBar::mouseUp(const juce::MouseEvent&)
+{
+    if (drag == Drag::None)
+        return;
+    drag = Drag::None;
+    minAttachment->endGesture();
+    maxAttachment->endGesture();
+}
+
+void RangeBar::mouseDoubleClick(const juce::MouseEvent&)
+{
+    minAttachment->setValueAsCompleteGesture(0.0f);
+    maxAttachment->setValueAsCompleteGesture(100.0f);
+}
+
+// ---------------------------------------------------------------------------------------- CorpusPlayView
+
+CorpusPlayView::CorpusPlayView(UiContext& c)
+    : ctx(c), xRange(c, "NavigationXRangeMin", "NavigationXRangeMax", false),
+      yRange(c, "NavigationYRangeMin", "NavigationYRangeMax", true)
 {
     setTooltip("Drag to move the target (NavigationX / NavigationY) in XY Control.");
+    addAndMakeVisible(xRange);
+    addAndMakeVisible(yRange);
+}
+
+void CorpusPlayView::resized()
+{
+    const auto r = getLocalBounds().toFloat().reduced(kMargin);
+    xRange.setBounds(juce::Rectangle<float>(r.getX(), r.getBottom() + 2.0f, r.getWidth(), kMargin - 4.0f).toNearestInt());
+    yRange.setBounds(juce::Rectangle<float>(2.0f, r.getY(), kMargin - 4.0f, r.getHeight()).toNearestInt());
+}
+
+juce::Rectangle<float> CorpusPlayView::axisRange() const
+{
+    auto pair = [this](const char* a, const char* b) {
+        const float x = juce::jlimit(0.0f, 1.0f, ctx.value(a) * 0.01f), y = juce::jlimit(0.0f, 1.0f, ctx.value(b) * 0.01f);
+        return std::pair<float, float>(juce::jmin(x, y), juce::jmax(x, y));
+    };
+    const auto [x0, x1] = pair("NavigationXRangeMin", "NavigationXRangeMax");
+    const auto [y0, y1] = pair("NavigationYRangeMin", "NavigationYRangeMax");
+    return { x0, y0, x1 - x0, y1 - y0 };
 }
 
 void CorpusPlayView::setCorpus(std::shared_ptr<const CorpusDisplay> c)
@@ -54,7 +196,8 @@ void CorpusPlayView::refresh()
 {
     juce::String key;
     for (const char* id : { "NavigationX", "NavigationY", "NavigationRadius", "NavigationDescrX", "NavigationDescrY",
-                            "NavigationDescrSize", "NavigationDescrColor", "ControlMode" })
+                            "NavigationDescrSize", "NavigationDescrColor", "ControlMode", "NavigationXRangeMin",
+                            "NavigationXRangeMax", "NavigationYRangeMin", "NavigationYRangeMax" })
         key << ctx.value(id) << ";";
     if (key != stateKey)
     {
@@ -65,13 +208,13 @@ void CorpusPlayView::refresh()
 
 juce::Point<float> CorpusPlayView::toPixels(float x, float y) const
 {
-    const auto r = getLocalBounds().toFloat().reduced(8.0f);
+    const auto r = getLocalBounds().toFloat().reduced(kMargin);
     return { r.getX() + (x + 1.0f) * 0.5f * r.getWidth(), r.getBottom() - (y + 1.0f) * 0.5f * r.getHeight() };
 }
 
 juce::Point<float> CorpusPlayView::fromPixels(juce::Point<float> p) const
 {
-    const auto r = getLocalBounds().toFloat().reduced(8.0f);
+    const auto r = getLocalBounds().toFloat().reduced(kMargin);
     return { juce::jlimit(-1.0f, 1.0f, (p.x - r.getX()) / r.getWidth() * 2.0f - 1.0f),
              juce::jlimit(-1.0f, 1.0f, (r.getBottom() - p.y) / r.getHeight() * 2.0f - 1.0f) };
 }
@@ -98,10 +241,20 @@ void CorpusPlayView::paint(juce::Graphics& g)
         const int nd = corpus->numDescr;
         const bool sizeOff = cs < 0 || cs >= nd;
         const bool colourOff = cc < 0 || cc >= nd;
+        // Range degli assi (§3.6): [lo, hi] del corpus riempie la vista; i grani fuori non si disegnano.
+        const auto range = axisRange();
+        auto ranged = [](float norm, float lo, float span) { return span > 0.0f ? -1.0f + 2.0f * (norm - lo) / span : 0.0f; };
+        auto inside = [](float norm, float lo, float hi) { return norm >= lo - 1.0e-6f && norm <= hi + 1.0e-6f; };
+        g.saveState();
+        g.reduceClipRegion(getLocalBounds().reduced(int(kMargin) - 6));
         for (int u = 0; u < corpus->numUnits; ++u)
         {
-            const float x = cx < nd ? corpus->axis(u, cx) : 0.0f;
-            const float y = cy < nd ? corpus->axis(u, cy) : 0.0f;
+            const float nx = cx < nd ? corpus->norm(u, cx) : 0.5f;
+            const float ny = cy < nd ? corpus->norm(u, cy) : 0.5f;
+            if (!inside(nx, range.getX(), range.getRight()) || !inside(ny, range.getY(), range.getBottom()))
+                continue;
+            const float x = ranged(nx, range.getX(), range.getWidth());
+            const float y = ranged(ny, range.getY(), range.getHeight());
             const float rad = grainRadius(sizeOff ? 0.0f : corpus->norm(u, cs), sizeOff);
             auto col = colourOff ? colours::accentBlue : grainColour(corpus->norm(u, cc));
             if (!corpus->active[size_t(u)])
@@ -112,11 +265,12 @@ void CorpusPlayView::paint(juce::Graphics& g)
         }
         if (lastPlayed >= 0 && lastPlayed < corpus->numUnits)
         {
-            const auto p = toPixels(cx < nd ? corpus->axis(lastPlayed, cx) : 0.0f,
-                                    cy < nd ? corpus->axis(lastPlayed, cy) : 0.0f);
+            const auto p = toPixels(ranged(cx < nd ? corpus->norm(lastPlayed, cx) : 0.5f, range.getX(), range.getWidth()),
+                                    ranged(cy < nd ? corpus->norm(lastPlayed, cy) : 0.5f, range.getY(), range.getHeight()));
             g.setColour(juce::Colours::white);
             g.drawEllipse(p.x - 5.0f, p.y - 5.0f, 10.0f, 10.0f, 1.5f);
         }
+        g.restoreState();
     }
 
     // Target e raggio di selezione: radius × deviazione standard di ciascun asse (radius_visualisation).
@@ -126,14 +280,15 @@ void CorpusPlayView::paint(juce::Graphics& g)
     const float sigma = ctx.value("NavigationRadius") * 0.04f;
     if (sigma > 0.0f && corpus != nullptr && corpus->numUnits > 0)
     {
-        const auto area = getLocalBounds().toFloat().reduced(8.0f);
-        auto axisPx = [&](int col, float span) {
-            if (col >= corpus->numDescr)
+        const auto area = getLocalBounds().toFloat().reduced(kMargin);
+        const auto zoom = axisRange();
+        auto axisPx = [&](int col, float span, float fraction) {
+            if (col >= corpus->numDescr || fraction <= 0.0f)
                 return 0.0f;
             const float range = corpus->colMax[size_t(col)] - corpus->colMin[size_t(col)];
-            return range > 0.0f ? sigma * corpus->colStd[size_t(col)] / range * span : 0.0f;
+            return range > 0.0f ? sigma * corpus->colStd[size_t(col)] / (range * fraction) * span : 0.0f;
         };
-        const float rx = axisPx(cx, area.getWidth()), ry = axisPx(cy, area.getHeight());
+        const float rx = axisPx(cx, area.getWidth(), zoom.getWidth()), ry = axisPx(cy, area.getHeight(), zoom.getHeight());
         g.drawEllipse(t.x - rx, t.y - ry, rx * 2.0f, ry * 2.0f, 1.5f);
     }
     g.drawLine(t.x - 6.0f, t.y, t.x + 6.0f, t.y, 1.5f);

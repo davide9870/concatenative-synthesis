@@ -17,7 +17,9 @@ const std::vector<std::string>& resetGroupIds(ResetGroup g)
     static const std::vector<std::string> navigation = { "NavigationX", "NavigationY", "NavigationRadius",
                                                           "NavigationNeighbors", "NavigationQuantize" };
     static const std::vector<std::string> descr = { "NavigationDescrX", "NavigationDescrY", "NavigationDescrSize",
-                                                     "NavigationDescrColor" };
+                                                     "NavigationDescrColor", "NavigationXRangeMin",
+                                                     "NavigationXRangeMax", "NavigationYRangeMin",
+                                                     "NavigationYRangeMax" };
     static const std::vector<std::string> weights = { "LiveAudioType", "LivePitchWeight", "LivePeriodicityWeight",
                                                        "LiveLoudnessWeight", "LiveBrightnessWeight" };
     static const std::vector<std::string> analysis = { "LiveWinSize", "LiveHopSize", "LivePeriodicityThresh",
