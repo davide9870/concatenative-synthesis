@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CorpusManager.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "CorpusDisplay.h"
@@ -53,6 +55,8 @@ public:
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts; }
     // Nodo dello stato con il corpus (file, segmentazione, descrittori): riempito dalla Milestone 2.
     juce::ValueTree getCorpusState() { return apvts.state.getChildWithName(kCorpusId); }
+    // Corpus: importazione, segmentazione e analisi su thread di lavoro (Milestone 2).
+    CorpusManager& getCorpusManager() noexcept { return corpusManager; }
 
     // Thread dei messaggi: nuovo corpus per il motore dei grani (nullptr = vuoto).
     // La conversione dal corpus della Milestone 2 avviene prima, su un thread di lavoro.
@@ -81,6 +85,7 @@ private:
     void readHostTime(synth::HostTime& host) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
+    CorpusManager corpusManager;
 
     // Motore dei grani (Milestone 4)
     synth::GrainEngine engine;

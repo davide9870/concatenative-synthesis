@@ -20,6 +20,7 @@ target_sources(cs_plugin_shared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Views.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Sections.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/SpeakerSetup.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/CorpusManager.cpp
 )
 target_include_directories(cs_plugin_shared INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(cs_plugin_shared INTERFACE
