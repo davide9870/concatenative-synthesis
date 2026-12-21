@@ -68,6 +68,14 @@ def main_patch():
     p.wire(pre, 0, js)
     button("Apri SKataRT", 640, 60, 120, "apri", js, [670, 54, 110, 44], 11.0)
 
+    for i, (text, which) in enumerate([("Solo file", "file"), ("Solo SKataRT", "skatart"), ("Solo MuBu", "mubu")]):
+        button(text, 860 + 130 * i, 60, 110, f"autotest {which}", js, [20 + 130 * i, 340, 120, 30], 12.0)
+    delay = p.obj("delay 500", 860, 170, 2, ["bang"])
+    ready = p.msg("avvio", 860, 200)
+    p.wire(p.obj("loadbang", 860, 140, 1, ["bang"]), 0, delay)
+    p.wire(delay, 0, ready)
+    p.wire(ready, 0, js)
+
     p.add("comment", [20, 230, 760, 24], 1, [], [20, 114, 760, 46], varname="esito",
           text="Premi Auto-test.", fontsize=16.0, linecount=2)
     for i, title in enumerate(["Scrittura dei dati", "Scrittura dell'audio", "SKataRT si carica",

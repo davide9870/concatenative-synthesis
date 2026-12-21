@@ -71,6 +71,7 @@ function start() {
 }
 
 function stop() {
+    step("fine");
     running = false;
     pending = null;
     ticker.cancel();
@@ -120,6 +121,26 @@ function log(s) {
     if (logLines.length < 5000) logLines.push(s);
 }
 log.local = 1;
+
+// Diario dei passi, scritto su disco PRIMA di eseguirli: se Max si chiude, l'ultima riga di
+// risultati/passi.txt dice durante quale operazione.
+var steps = [];
+
+function step(s) {
+    steps.push(s);
+    log("passo: " + s);
+    writeText(outPath("passi.txt"), steps);
+}
+step.local = 1;
+
+function avvio() {
+    var old = readText(outPath("passi.txt"));
+    if (!old) return;
+    var lines = old.replace(/\s+$/, "").split("\n"), last = lines[lines.length - 1];
+    if (last === "fine") return;
+    writeText(outPath("passi-crash.txt"), lines);
+    ui("esito", "L'ultima prova si è interrotta durante: " + last, "ko");
+}
 
 var COLORS = { ok: [0.2, 0.8, 0.3, 1], ko: [1, 0.35, 0.3, 1], run: [1, 0.7, 0.2, 1], off: [0.7, 0.7, 0.7, 1] };
 
@@ -212,16 +233,16 @@ function loadDevice(ok, fail) {
     // Accanto alla patch basta il nome, che Max cerca nella cartella della patch.
     if (path === baseDir() + "max/" + DEVICE) path = DEVICE;
     deviceMessages = [];
+    step("creo amxd~ con " + path);
     device = patch.newdefault(40, 760, "amxd~", path);
     patch.connect(patch.getnamed("versoDevice"), 0, device, 0);
-    // Le uscite 1-2 sono audio; quella dei parametri è la quarta secondo il manuale. Si
-    // collegano tutte quelle di controllo, perché il numero cambia con la versione di Max.
-    var back = patch.getnamed("daDevice");
-    for (var i = 2; i < 6; i++) patch.connect(device, i, back, 0);
+    // Le risposte sui parametri escono dalla quarta uscita (manuale di amxd~).
+    patch.connect(device, 3, patch.getnamed("daDevice"), 0);
 
     var tries = 0;
     var ask = function () {
         deviceMessages = [];
+        step("chiedo i parametri a SKataRT");
         outlet(0, "getparams");
         after(1000, function () {
             var found = 0;
@@ -263,6 +284,7 @@ mentions.local = 1;
 // Legge un parametro: valore = ultimo numero della risposta che contiene il nome.
 function getValue(name, done) {
     deviceMessages = [];
+    step("leggo " + name);
     outlet(0, "getvalue", name);
     var value = null;
     waitFor(function () {
@@ -282,6 +304,7 @@ getValue.local = 1;
 // trovare gli oggetti già caricati dal device.
 function loadMubu() {
     if (mubuBox) patch.remove(mubuBox);
+    step("creo gli oggetti MuBu");
     mubuBox = patch.newdefault(240, 760, "cs-mubu");
     patch.connect(patch.getnamed("versoMubu"), 0, mubuBox, 0);
     patch.connect(mubuBox, 0, patch.getnamed("daMubu"), 0);
@@ -296,6 +319,7 @@ function analyze(path, mode, ok, fail) {
     mubuError = "";
     mubuLogBudget = 12;
     log("analisi " + mode + ": " + path);
+    step("MuBu legge " + path);
     outlet(1, "mubu", "clearall");
     outlet(1, "mubu", "addtrack", "audio");
     if (mode !== "frame")
@@ -305,6 +329,7 @@ function analyze(path, mode, ok, fail) {
     var process = function () {
         if (mubuError) { fail(mubuError); return; }
         after(300, function () {
+            step("MuBu analizza, " + mode);
             outlet(1, mode, "bang");
             waitFor(function () { return processDone; }, 60000, dump, function () {
                 fail("mubu.process non ha finito entro 60 s");
@@ -313,6 +338,7 @@ function analyze(path, mode, ok, fail) {
     };
     var dump = function () {
         rows = [];
+        step("MuBu restituisce i segmenti");
         outlet(1, "mubu", "buffer", 1);
         outlet(1, "mubu", "track", 2, "dump");
         var done = function () {
@@ -328,14 +354,21 @@ analyze.local = 1;
 
 // ---------------------------------------------------------------- 1. auto-test
 
-function autotest() {
+// Senza argomenti fa tutto; "file", "skatart" o "mubu" fanno solo quella parte.
+var part = "";
+
+function autotest(which) {
     if (running) return;
+    part = which || "";
+    steps = ["auto-test " + part];
     logLines = ["Auto-test " + new Date(), "Max " + max.version + " (" + max.os + ")", "Cartella " + baseDir()];
     results = [];
     for (var i = 1; i <= 5; i++) ui("riga" + i, i + ". ...", "off");
     ui("esito", "Auto-test in corso (fino a un minuto)...", "run");
     start();
-    testData();
+    if (part === "skatart") testDevice();
+    else if (part === "mubu") testMubu();
+    else testData();
 }
 
 function testData() {
@@ -361,14 +394,17 @@ function testAudio() {
     var amp = 0.2 + Math.floor(Math.random() * 300) / 1000;
     result(2, title, "run");
     patch.getnamed("ampiezza").message("float", amp);
+    step("accendo l'audio");
     patch.getnamed("dspOn").message("bang");
 
     var finish = function () {
         if (!wasOn) patch.getnamed("dspOff").message("bang");
-        testDevice();
+        if (part === "file") endAutotest();
+        else testDevice();
     };
     waitFor(function () { return dspOn; }, 4000, function () {
         var rec = patch.getnamed("registra");
+        step("registro l'audio di prova");
         rec.message("open", path);
         after(300, function () {
             rec.message("int", 1);
@@ -399,7 +435,7 @@ function testDevice() {
     }, function (why) {
         result(3, "SKataRT si carica", "ko", why);
         result(4, "SKataRT risponde ai comandi", "off", "dipende dal punto 3");
-        testMubu();
+        afterDevice();
     });
 }
 testDevice.local = 1;
@@ -409,18 +445,25 @@ function testParameter() {
     result(4, title, "run");
     getValue("EnvAttack", function (before) {
         var target = before === 120 ? 90 : 120;
+        step("imposto EnvAttack");
         outlet(0, "EnvAttack", target);
         after(300, function () {
             getValue("EnvAttack", function (v) {
                 if (v !== null && Math.abs(v - target) < 1) result(4, title, "ok", "EnvAttack " + before + " > " + v + " ms");
                 else result(4, title, "ko", "EnvAttack impostato a " + target + ", letto " + v);
                 if (before !== null) outlet(0, "EnvAttack", before);
-                testMubu();
+                afterDevice();
             });
         });
     });
 }
 testParameter.local = 1;
+
+function afterDevice() {
+    if (part === "skatart") endAutotest();
+    else testMubu();
+}
+afterDevice.local = 1;
 
 function testMubu() {
     var title = "Analisi MuBu/PiPo";
@@ -442,7 +485,8 @@ testMubu.local = 1;
 function endAutotest() {
     var bad = 0;
     for (var i = 0; i < results.length; i++) if (results[i].state !== "ok") bad++;
-    var esito = bad ? bad + " controlli su " + results.length + " non riusciti" : "TUTTO OK: la patch è pronta per la taratura";
+    var esito = bad ? bad + " controlli su " + results.length + " non riusciti" : part ? "Parte \"" + part + "\" OK"
+                    : "TUTTO OK: la patch è pronta per la taratura";
     log(esito);
     var saved = writeText(outPath("autotest-esito.txt"), logLines);
     if (!saved) post("cs-taratura: esito non salvato, copia le righe qui sopra\n");
@@ -509,6 +553,7 @@ readWav.local = 1;
 
 function taratura() {
     if (running) return;
+    steps = ["taratura"];
     logLines = ["Taratura " + new Date(), "Max " + max.version + " (" + max.os + ")", "Frequenza di Max " + sampleRate];
     var files = soundFiles();
     if (!files.length) {
@@ -587,6 +632,7 @@ function onsetPresets(total, failed) {
         }
         ui("esito", "OnsetPreset: " + names[p], "run");
         // Si passa da un altro preset, perché il menu scatta solo quando cambia.
+        step("imposto OnsetPreset " + names[p]);
         outlet(0, "OnsetPreset", (p + 1) % names.length);
         after(300, function () {
             outlet(0, "OnsetOnsetThreshold", 7);

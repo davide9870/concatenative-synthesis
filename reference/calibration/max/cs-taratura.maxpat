@@ -269,6 +269,198 @@
    {
     "box": {
      "id": "obj-12",
+     "maxclass": "textbutton",
+     "numinlets": 1,
+     "numoutlets": 3,
+     "outlettype": [
+      "",
+      "",
+      "int"
+     ],
+     "patching_rect": [
+      860,
+      60,
+      110,
+      30
+     ],
+     "text": "Solo file",
+     "fontsize": 12.0,
+     "presentation": 1,
+     "presentation_rect": [
+      20,
+      340,
+      120,
+      30
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "obj-13",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      860,
+      100,
+      91,
+      22
+     ],
+     "text": "autotest file"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-14",
+     "maxclass": "textbutton",
+     "numinlets": 1,
+     "numoutlets": 3,
+     "outlettype": [
+      "",
+      "",
+      "int"
+     ],
+     "patching_rect": [
+      990,
+      60,
+      110,
+      30
+     ],
+     "text": "Solo SKataRT",
+     "fontsize": 12.0,
+     "presentation": 1,
+     "presentation_rect": [
+      150,
+      340,
+      120,
+      30
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "obj-15",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      990,
+      100,
+      112,
+      22
+     ],
+     "text": "autotest skatart"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-16",
+     "maxclass": "textbutton",
+     "numinlets": 1,
+     "numoutlets": 3,
+     "outlettype": [
+      "",
+      "",
+      "int"
+     ],
+     "patching_rect": [
+      1120,
+      60,
+      110,
+      30
+     ],
+     "text": "Solo MuBu",
+     "fontsize": 12.0,
+     "presentation": 1,
+     "presentation_rect": [
+      280,
+      340,
+      120,
+      30
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "obj-17",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      1120,
+      100,
+      91,
+      22
+     ],
+     "text": "autotest mubu"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-18",
+     "maxclass": "newobj",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      "bang"
+     ],
+     "patching_rect": [
+      860,
+      170,
+      63,
+      22
+     ],
+     "text": "delay 500"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-19",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      860,
+      200,
+      40,
+      22
+     ],
+     "text": "avvio"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-20",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      "bang"
+     ],
+     "patching_rect": [
+      860,
+      140,
+      60,
+      22
+     ],
+     "text": "loadbang"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-21",
      "maxclass": "comment",
      "numinlets": 1,
      "numoutlets": 0,
@@ -294,7 +486,7 @@
    },
    {
     "box": {
-     "id": "obj-13",
+     "id": "obj-22",
      "maxclass": "comment",
      "numinlets": 1,
      "numoutlets": 0,
@@ -320,7 +512,7 @@
    },
    {
     "box": {
-     "id": "obj-14",
+     "id": "obj-23",
      "maxclass": "comment",
      "numinlets": 1,
      "numoutlets": 0,
@@ -346,7 +538,7 @@
    },
    {
     "box": {
-     "id": "obj-15",
+     "id": "obj-24",
      "maxclass": "comment",
      "numinlets": 1,
      "numoutlets": 0,
@@ -372,7 +564,7 @@
    },
    {
     "box": {
-     "id": "obj-16",
+     "id": "obj-25",
      "maxclass": "comment",
      "numinlets": 1,
      "numoutlets": 0,
@@ -398,7 +590,7 @@
    },
    {
     "box": {
-     "id": "obj-17",
+     "id": "obj-26",
      "maxclass": "comment",
      "numinlets": 1,
      "numoutlets": 0,
@@ -424,7 +616,7 @@
    },
    {
     "box": {
-     "id": "obj-18",
+     "id": "obj-27",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 1,
@@ -443,7 +635,7 @@
    },
    {
     "box": {
-     "id": "obj-19",
+     "id": "obj-28",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 1,
@@ -462,7 +654,7 @@
    },
    {
     "box": {
-     "id": "obj-20",
+     "id": "obj-29",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 1,
@@ -481,7 +673,7 @@
    },
    {
     "box": {
-     "id": "obj-21",
+     "id": "obj-30",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 1,
@@ -500,7 +692,7 @@
    },
    {
     "box": {
-     "id": "obj-22",
+     "id": "obj-31",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 1,
@@ -519,7 +711,7 @@
    },
    {
     "box": {
-     "id": "obj-23",
+     "id": "obj-32",
      "maxclass": "newobj",
      "numinlets": 2,
      "numoutlets": 1,
@@ -537,7 +729,7 @@
    },
    {
     "box": {
-     "id": "obj-24",
+     "id": "obj-33",
      "maxclass": "newobj",
      "numinlets": 2,
      "numoutlets": 1,
@@ -555,7 +747,7 @@
    },
    {
     "box": {
-     "id": "obj-25",
+     "id": "obj-34",
      "maxclass": "flonum",
      "numinlets": 1,
      "numoutlets": 2,
@@ -574,7 +766,7 @@
    },
    {
     "box": {
-     "id": "obj-26",
+     "id": "obj-35",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 1,
@@ -593,7 +785,7 @@
    },
    {
     "box": {
-     "id": "obj-27",
+     "id": "obj-36",
      "maxclass": "message",
      "numinlets": 2,
      "numoutlets": 1,
@@ -612,7 +804,7 @@
    },
    {
     "box": {
-     "id": "obj-28",
+     "id": "obj-37",
      "maxclass": "message",
      "numinlets": 2,
      "numoutlets": 1,
@@ -631,7 +823,7 @@
    },
    {
     "box": {
-     "id": "obj-29",
+     "id": "obj-38",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 4,
@@ -652,7 +844,7 @@
    },
    {
     "box": {
-     "id": "obj-30",
+     "id": "obj-39",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 1,
@@ -670,7 +862,7 @@
    },
    {
     "box": {
-     "id": "obj-31",
+     "id": "obj-40",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 1,
@@ -688,7 +880,7 @@
    },
    {
     "box": {
-     "id": "obj-32",
+     "id": "obj-41",
      "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 1,
@@ -817,11 +1009,11 @@
    {
     "patchline": {
      "source": [
-      "obj-2",
+      "obj-12",
       0
      ],
      "destination": [
-      "obj-18",
+      "obj-13",
       0
      ]
     }
@@ -829,11 +1021,59 @@
    {
     "patchline": {
      "source": [
-      "obj-2",
-      1
+      "obj-13",
+      0
      ],
      "destination": [
-      "obj-19",
+      "obj-2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-14",
+      0
+     ],
+     "destination": [
+      "obj-15",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-15",
+      0
+     ],
+     "destination": [
+      "obj-2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-16",
+      0
+     ],
+     "destination": [
+      "obj-17",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-17",
+      0
+     ],
+     "destination": [
+      "obj-2",
       0
      ]
     }
@@ -845,7 +1085,7 @@
       0
      ],
      "destination": [
-      "obj-2",
+      "obj-18",
       0
      ]
     }
@@ -853,7 +1093,19 @@
    {
     "patchline": {
      "source": [
-      "obj-21",
+      "obj-18",
+      0
+     ],
+     "destination": [
+      "obj-19",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-19",
       0
      ],
      "destination": [
@@ -865,23 +1117,11 @@
    {
     "patchline": {
      "source": [
-      "obj-22",
-      0
-     ],
-     "destination": [
       "obj-2",
       0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "obj-23",
-      0
      ],
      "destination": [
-      "obj-24",
+      "obj-27",
       0
      ]
     }
@@ -889,23 +1129,23 @@
    {
     "patchline": {
      "source": [
-      "obj-25",
-      0
-     ],
-     "destination": [
-      "obj-24",
+      "obj-2",
       1
+     ],
+     "destination": [
+      "obj-28",
+      0
      ]
     }
    },
    {
     "patchline": {
      "source": [
-      "obj-24",
+      "obj-29",
       0
      ],
      "destination": [
-      "obj-26",
+      "obj-2",
       0
      ]
     }
@@ -917,19 +1157,7 @@
       0
      ],
      "destination": [
-      "obj-29",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "obj-29",
-      0
-     ],
-     "destination": [
-      "obj-31",
+      "obj-2",
       0
      ]
     }
@@ -949,11 +1177,11 @@
    {
     "patchline": {
      "source": [
-      "obj-29",
-      1
+      "obj-32",
+      0
      ],
      "destination": [
-      "obj-32",
+      "obj-33",
       0
      ]
     }
@@ -961,7 +1189,79 @@
    {
     "patchline": {
      "source": [
-      "obj-32",
+      "obj-34",
+      0
+     ],
+     "destination": [
+      "obj-33",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-33",
+      0
+     ],
+     "destination": [
+      "obj-35",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-39",
+      0
+     ],
+     "destination": [
+      "obj-38",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-38",
+      0
+     ],
+     "destination": [
+      "obj-40",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-40",
+      0
+     ],
+     "destination": [
+      "obj-2",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-38",
+      1
+     ],
+     "destination": [
+      "obj-41",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-41",
       0
      ],
      "destination": [

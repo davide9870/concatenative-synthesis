@@ -30,6 +30,10 @@ La patch lo cerca lì, poi nelle cartelle superiori e in `261221-skatart_clone` 
 
 L'esito completo è in `risultati/autotest-esito.txt`.
 
+### Se Max si chiude da solo
+
+Riapri la patch: in alto dice durante quale operazione si è interrotta (dettagli in `risultati/passi-crash.txt`). I pulsanti **Solo file**, **Solo SKataRT** e **Solo MuBu** provano una parte alla volta: riavvia Max fra l'una e l'altra.
+
 ## Taratura descrittori
 
 Da premere solo dopo un auto-test riuscito. Analizza ogni suono di `suoni/` con None, Chop, Gate e Onset (valori di default di SKataRT) e per singolo frame, poi legge i valori dei tre `OnsetPreset`. In `risultati/` scrive:

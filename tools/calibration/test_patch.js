@@ -25,7 +25,7 @@ function wavFile(amp, seconds) {
     return b;
 }
 
-function run(command, opt) {
+function run(command, opt, ...args) {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "cs-"));
     const root = path.join(home, "concatenative-synthesis/reference/calibration");
     fs.cpSync(SRC, root, { recursive: true });
@@ -113,7 +113,12 @@ function run(command, opt) {
     g.this = g;
     vm.createContext(g);
     vm.runInContext(fs.readFileSync(path.join(SRC, "max/cs-taratura.js"), "utf8"), g);
-    g[command]();
+    if (opt.crashed) {
+        fs.writeFileSync(path.join(root, "risultati/passi.txt"), "auto-test \ncreo gli oggetti MuBu\n");
+        g.avvio();
+        assert.match(screen.esito, /interrotta durante: creo gli oggetti MuBu/);
+    }
+    g[command](...args);
     for (let i = 0; i < 1e6 && task; i++) {
         while (queue.length) queue.shift()();
         clock += 50;
@@ -134,6 +139,14 @@ assert.strictEqual(r.loaded, "SKataRT.amxd");
 r = run("autotest", { sibling: true });
 assert.match(r.screen.esito, /^TUTTO OK/);
 assert.strictEqual(r.loaded, r.dev);
+for (const [part, lines] of [["file", [1, 2]], ["skatart", [3, 4]], ["mubu", [5]]]) {
+    r = run("autotest", {}, part);
+    assert.match(r.screen.esito, /^Parte .* OK/);
+    for (let i = 1; i <= 5; i++) assert.strictEqual(/: OK/.test(r.screen["riga" + i]), lines.includes(i));
+    assert(r.files["passi.txt"].endsWith("fine\n"));
+}
+r = run("autotest", { crashed: true });
+assert(r.files["passi-crash.txt"].includes("creo gli oggetti MuBu"));
 
 const cases = [
     [{ noFolder: true }, 1], [{ noDataWrite: true }, 1], [{ noAudioWrite: true }, 2], [{ noDsp: true }, 2],
