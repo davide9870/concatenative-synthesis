@@ -39,8 +39,12 @@ public:
     // radius in deviazioni standard (<= 0: nessun limite), k numero di vicini (<= 0: nessun limite).
     // Con radius <= 0 e k <= 0 restituisce solo il più vicino (ipotesi §8.6, k = 1).
     // Scrive i grani in ordine di distanza crescente in out (capacità numUnits()); ritorna quanti.
+    // lower/upper (opzionali, numDescr() valori): i grani con una colonna fuori da [lower, upper] sono esclusi
+    // (range degli assi, §3.6); ±infinito = nessun limite.
     int query(const GrainCorpus& corpus, const float* target, const float* weights, float radius, int k,
-              int* out, float* outDist) noexcept;
+              int* out, float* outDist, const float* lower = nullptr, const float* upper = nullptr) noexcept;
+    // Valore della colonna a una frazione 0…1 fra minimo e massimo.
+    float fractionToValue(int column, float fraction) const noexcept;
 
 private:
     int numUnits_ = 0;

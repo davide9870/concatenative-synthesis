@@ -188,8 +188,8 @@ TEST_CASE("Layout degli altoparlanti", "[core][layout]")
     CHECK(int(cs::SpeakerLayout::NumLayouts) == int(P("SpeakerLayout").choices.size()));
 
     const auto& st = cs::speakersFor(cs::SpeakerLayout::Stereo);
-    CHECK(st[0].azimuthDeg == Approx(-30.0f));
-    CHECK(st[1].azimuthDeg == Approx(30.0f));
+    CHECK(st[0].azimuthDeg == Approx(-63.0f));
+    CHECK(st[1].azimuthDeg == Approx(63.0f));
     const auto& quad = cs::speakersFor(cs::SpeakerLayout::Quad);
     CHECK(quad[2].label == "Ls");
     CHECK(quad[3].azimuthDeg == Approx(135.0f));

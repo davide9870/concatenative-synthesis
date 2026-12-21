@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace cs::synth
 {
@@ -117,8 +118,12 @@ void GrainEngine::prepare(double sampleRate, int maxBlockSize)
     sampleRate_ = sampleRate;
     maxBlock_ = std::max(1, maxBlockSize);
     buses_.assign(static_cast<std::size_t>(kNumVoices * 2), std::vector<float>(static_cast<std::size_t>(maxBlock_), 0.0f));
+    grainL_.assign(static_cast<std::size_t>(maxBlock_), 0.0f);
+    grainR_.assign(static_cast<std::size_t>(maxBlock_), 0.0f);
     target_.assign(64, 0.0f);
     weights_.assign(64, 0.0f);
+    lower_.assign(64, -std::numeric_limits<float>::infinity());
+    upper_.assign(64, std::numeric_limits<float>::infinity());
     corpus_ = nullptr;
     clock_ = 0;
     reset();
@@ -190,17 +195,35 @@ void GrainEngine::select(const SynthParams& p, bool userInput) noexcept
         if (p.descrX >= 0 && p.descrX < nd)
         {
             weights_[static_cast<std::size_t>(p.descrX)] = 1.0f;
-            target_[static_cast<std::size_t>(p.descrX)] = pc.knn.axisToValue(p.descrX, p.x);
+            // Con il range degli assi (§3.6) −1…+1 copre solo [xLo, xHi] del range del corpus.
+            target_[static_cast<std::size_t>(p.descrX)] =
+                pc.knn.fractionToValue(p.descrX, p.xLo + (p.x + 1.0f) * 0.5f * (p.xHi - p.xLo));
         }
         if (p.descrY >= 0 && p.descrY < nd)
         {
             weights_[static_cast<std::size_t>(p.descrY)] = 1.0f;
-            target_[static_cast<std::size_t>(p.descrY)] = pc.knn.axisToValue(p.descrY, p.y);
+            target_[static_cast<std::size_t>(p.descrY)] =
+                pc.knn.fractionToValue(p.descrY, p.yLo + (p.y + 1.0f) * 0.5f * (p.yHi - p.yLo));
         }
     }
 
+    // Range degli assi: esclude i grani fuori da [lo, hi] sulle colonne di X e Y, in XY Control e in Live Audio.
+    std::fill(lower_.begin(), lower_.end(), -std::numeric_limits<float>::infinity());
+    std::fill(upper_.begin(), upper_.end(), std::numeric_limits<float>::infinity());
+    auto limit = [&](int col, float lo, float hi) {
+        if (col < 0 || col >= nd || (lo <= 0.0f && hi >= 1.0f))
+            return;
+        const auto c = static_cast<std::size_t>(col);
+        // Piccola tolleranza: i grani esattamente sul bordo restano dentro.
+        const float eps = 1.0e-6f * std::max(1.0f, std::abs(pc.knn.columnMax(col) - pc.knn.columnMin(col)));
+        lower_[c] = std::max(lower_[c], pc.knn.fractionToValue(col, lo) - eps);
+        upper_[c] = std::min(upper_[c], pc.knn.fractionToValue(col, hi) + eps);
+    };
+    limit(p.descrX, p.xLo, p.xHi);
+    limit(p.descrY, p.yLo, p.yHi);
+
     const int n = pc.knn.query(pc.corpus, target_.data(), weights_.data(), radiusPercentToSigma(p.radiusPercent),
-                               p.neighbors, pc.candidates.data(), pc.distances.data());
+                               p.neighbors, pc.candidates.data(), pc.distances.data(), lower_.data(), upper_.data());
     if (n > 0)
         pc.chooser.setCandidates(pc.candidates.data(), n);
     else
@@ -318,6 +341,8 @@ double GrainEngine::triggerGrain(const SynthParams& p, std::int64_t t, int unit,
                 slot = &pl;
     }
     slot->start(s);
+    if (sink_ != nullptr)
+        sink_->grainStarted(static_cast<int>(slot - players_.data()), v);
     return length;
 }
 
@@ -369,6 +394,21 @@ void GrainEngine::renderVoices(int from, int to) noexcept
 {
     if (to <= from)
         return;
+    if (sink_ != nullptr)
+    {
+        for (std::size_t k = 0; k < players_.size(); ++k)
+        {
+            auto& pl = players_[k];
+            if (!pl.active())
+                continue;
+            std::fill(grainL_.begin() + from, grainL_.begin() + to, 0.0f);
+            std::fill(grainR_.begin() + from, grainR_.begin() + to, 0.0f);
+            const int v = pl.voice();
+            pl.render(grainL_.data(), grainR_.data(), from, to);
+            sink_->mixGrain(static_cast<int>(k), v, grainL_.data(), grainR_.data(), from, to);
+        }
+        return;
+    }
     for (auto& pl : players_)
         if (pl.active())
         {
@@ -399,7 +439,8 @@ void GrainEngine::process(PreparedCorpus* corpus, const SynthParams& p, const Ho
     // Cambi dei parametri di selezione: nuova ricerca senza trigger (reselect).
     const bool liveSwitched = live_.active != lastLiveActive_;
     const bool axesChanged = first_ || liveSwitched || (!live_.active && (p.descrX != last_.descrX || p.descrY != last_.descrY));
-    const bool knnChanged = p.radiusPercent != last_.radiusPercent || p.neighbors != last_.neighbors;
+    const bool knnChanged = p.radiusPercent != last_.radiusPercent || p.neighbors != last_.neighbors
+                            || p.xLo != last_.xLo || p.xHi != last_.xHi || p.yLo != last_.yLo || p.yHi != last_.yHi;
     const bool moved = !first_ && !liveSwitched
                        && (live_.active ? live_.sequence != lastLiveSequence_ : (p.x != last_.x || p.y != last_.y));
     lastLiveActive_ = live_.active;

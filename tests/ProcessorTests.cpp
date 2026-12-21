@@ -113,7 +113,7 @@ TEST_CASE_METHOD(JuceFixture, "Bus: ingresso stereo, uscita 2/4/8", "[plugin][bu
 {
     cs::ConcatSynthProcessor p;
     CHECK(p.getTotalNumInputChannels() == 2);
-    CHECK(p.getTotalNumOutputChannels() == 2);
+    CHECK(p.getTotalNumOutputChannels() == 8); // 8 canali discreti, il layout ne usa 2, 4 o 8
     CHECK(p.acceptsMidi());
 
     CHECK(p.checkBusesLayoutSupported(makeLayout(juce::AudioChannelSet::stereo())));
@@ -153,7 +153,7 @@ TEST_CASE_METHOD(JuceFixture, "Audio: Direct spento = silenzio, acceso = passagg
 
     setReal(p, "OutputDirectEnable", 1.0f);
     setReal(p, "OutputDirect", -6.0206f);
-    for (int k = 0; k < 10; ++k) // supera la rampa di 20 ms
+    for (int k = 0; k < 12; ++k) // supera la rampa di 50 ms (line~ di Direct)
     {
         fill();
         p.processBlock(buf, midi);

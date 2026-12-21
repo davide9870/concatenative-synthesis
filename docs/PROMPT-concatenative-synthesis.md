@@ -9,7 +9,7 @@ Costruire un plugin audio **VST3** (macOS, Apple Silicon; host principale **Reap
 Vincoli:
 - **Nessun codice, binario o libreria IRCAM** (MuBu, PiPo, spat5): solo codice scritto da zero. Il device originale serve **solo come riferimento di misura**.
 - Framework: **JUCE** (CMake), C++17 o successivo. Niente dipendenze AGPL (quindi **niente Essentia nel plugin**; Essentia si può usare solo negli script di confronto).
-- Per ora **attenersi alle funzioni di SKataRT**: nessuna funzione in più, salvo quelle elencate in §6 (adattamenti per VST/Reaper, descrittori aggiuntivi di CataRT e funzione Scatter).
+- Per ora **attenersi alle funzioni di SKataRT**: nessuna funzione in più, salvo quelle elencate in §6 (adattamenti per VST/Reaper, descrittori aggiuntivi di CataRT, funzione Scatter e range degli assi X/Y).
 - Motore DSP separato dall'interfaccia e testabile senza GUI (libreria `core/` + test unitari + un eseguibile CLI di rendering offline).
 
 ## 1. Materiale di riferimento
@@ -67,7 +67,7 @@ Replicare la catena `pipo descr` con le stesse impostazioni:
 - **XY Control**: il target è il punto `NavigationX`, `NavigationY` (−1…+1, default 0) nella vista Play; si muove col mouse nella mappa o via automazione/MIDI. Gli assi scelgono il descrittore: `NavigationDescrX` (default **Pitch**), `NavigationDescrY` (default **Loudness**), `NavigationDescrSize` (default **Periodicity**), `NavigationDescrColor` (default **Brightness**): elenco completo dei descrittori in §2.3; Size e Color aggiungono *off*. Tooltip corretti: X sceglie la posizione X, Size la dimensione dei punti (i testi originali sono sbagliati, §8.1). Il cerchio arancione mostra il raggio.
 - **Live Audio**: il target sono i descrittori dell'audio in ingresso (grani scelti per somiglianza).
   - `InputGain` −70…+30 dB (default 0); `InputMode` {L, R, LR} (default **L**); meter d'ingresso.
-  - Analisi live: `LiveWinSize` 5–1000 ms (default **40**), `LiveHopSize` 5–1000 ms (default **20**), `LivePeriodicityThresh` 0–1 (default **0.68**), mediana a 3 frame.
+  - Analisi live: `LiveWinSize` 5–1000 ms (default **40**), `LiveHopSize` 5–1000 ms (default **20**), `LivePeriodicityThresh` 0–1 (default **0.68**), mediana a 3 frame (nella patch solo per il display, vedi §3.4).
   - `LiveDownsampling` {None, 2x, **4x**, 8x} (default 4x) → messaggio `descr.downsampling` (esponente 0–3) a `pipo~ descr`: il segnale viene sottocampionato di 2, 4 o 8 volte **prima del calcolo YIN** del pitch e della periodicità. Serve a ridurre il carico della CPU, ma abbassa la frequenza massima rilevabile (a 48 kHz con 4x il limite teorico è 6 kHz, ampiamente sopra la fascia utile del pitch) e la risoluzione. **In SKataRT non è visibile nell'interfaccia.** Implementalo identico (filtro anti-aliasing + decimazione prima di YIN), default 4x, nascosto o in un menu avanzato. Verifica anche quale downsampling usa l'analisi del **corpus**, dove l'attributo non è impostato esplicitamente e vale il default di `pipo descr`: i due valori devono coincidere con l'originale, altrimenti pitch e periodicità del corpus e dell'ingresso live non sono confrontabili. **Descriptor Analysis** (`LiveAnalysisActive`, default on) attiva la mappatura. Il display mostra in tempo reale Pitch (nota), Periodicity, Loudness (dB), Brightness (Hz).
   - Pesi `LivePitchWeight`, `LivePeriodicityWeight`, `LiveLoudnessWeight`, `LiveBrightnessWeight` 0–1 (default 0.5). **Audio Type** (`LiveAudioType`, default **Harmonic**) è un preset dei pesi: **Melodic 1/1/0/0, Harmonic 0.5/0.5/0.5/0.5, Rhythmic 0/0/1/1** (ordine Pitch/Periodicity/Loudness/Brightness).
   - **Calibrate** (`LiveCalibrate`): registra qualche secondo di input rappresentativo (buffer ~10 s, 50 Hz, 7 colonne) per adattare la mappatura alla gamma dei suoni in ingresso; si attiva, si aspetta, si disattiva. **R** accanto rimuove la calibrazione.
@@ -109,7 +109,7 @@ Parametri:
 - **Smooth** (`OutputSmooth`): leviga le variazioni di Pan, Width e Spread.
 - **Mode (`OutputMode`) è rimosso** (decisione): in SKataRT sceglieva l'ordine dei canali (Pairwise per coppie stereo, Circular in cerchio), ma ora posizioni e ordine dei canali vengono dalla variante di layout scelta nello Speaker Setup.
 - **Panning (decisione: VBAP 2D con spread omni)**, l'equivalente più vicino a `spat5.pan~`:
-  - ogni voce stereo genera due sorgenti, a Pan − Width/2 e Pan + Width/2;
+  - ogni voce stereo genera due sorgenti, a Pan − Width e Pan + Width (Width come semi-apertura; mappatura letta nella patch, §3.5);
   - ogni sorgente è panoramizzata con **VBAP 2D** fra le due casse adiacenti del layout, con guadagni a potenza costante;
   - **Spread** miscela una parte del segnale della sorgente in modo uniforme su tutte le casse (come `/source/i/spread/omni`), mantenendo costante la potenza totale; Spread = 0 è una sorgente puntiforme, Spread = 100 % è completamente omni;
   - in Stereo il VBAP si riduce a un pan a potenza costante fra le due casse a ±30°.
@@ -202,6 +202,69 @@ Scelte provvisorie di Claude, da tarare (§7.2–7.3):
 - **Da misurare con priorità**: `Transp` va a `resampling` senza conversione, mentre `maxresampling 2400` fa pensare a centesimi. Il plugin usa semitoni (come dice l'interfaccia); verificare in SKataRT che +12 suoni davvero un'ottava sopra.
 - Uscita del motore: un bus stereo per voce del corpus; finché non c'è il VBAP (Milestone 6) il plugin li somma sui canali 1–2.
 
+### 3.4 Letture e decisioni della Milestone 5 (2026-12-21)
+Lette nelle sottopatch `LiveAudioWindow`, `p LiveAudioInput~`, `p EnvFollower`, `p calibrate`, `p scale` e `p Mode` di `SKataRT.amxd` (1.8.1):
+- **Ingresso**: `InputGain` → `dbtoa` → `line~` con rampa di **50 ms**, applicato a L e R; `InputMode` L → L, R → R, **LR → (L + R) · 0.707107**. Il meter d'ingresso (`live.meter~`) è dopo guadagno e modo. Lo stesso segnale mono alimenta l'analisi live e l'envelope follower.
+- **Analisi**: `pipo~ descr` è attivo solo se `ControlMode` = Live Audio **e** `LiveAnalysisActive` = on. `LiveWinSize` e `LiveHopSize` passano per `mstosamps~`; `LiveDownsampling` → `descr.downsampling` (indice 0–3); `LivePeriodicityThresh` → `descr.threshold`. Le 7 colonne sono Frequency, Energy, Periodicity, AC1, Loudness, Centroid, Spread.
+- **`zl change`**: un frame identico al precedente non produce un nuovo target (conta per Bow: "nuovo dato audio").
+- **Mediana a 3 frame: solo per il display.** Nella patch `pipo median @median.size 3` alimenta solo i numeri e il multislider (Pitch in nota MIDI, Periodicity, Loudness in dB, Brightness in Hz). Il target che va a `mubu.knn` è il frame **non filtrato**. Il §2.5 la elencava nell'analisi: si segue la patch.
+- **Target e pesi verso il kNN**: target `0 f 0 p 0 l c 0` e `weights 0 wPitch 0 wPeriodicity 0 wLoudness wBrightness 0` sulle 8 colonne del corpus (Frequency in Hz, non in nota). Senza calibrazione la patch manda `scaling off` e il target in unità grezze; con la calibrazione `scaling minmax` e il target (x − min) / (max − min + 0.000001), senza limitarlo a 0–1. Quando Descriptor Analysis si spegne manda `scaling off` e `UpdateXYDescriptors`.
+- **Audio Type**: umenu con `1 1 0 0`, `0.5 0.5 0.5 0.5`, `0 0 1 1` (confermati i valori del §2.5). `LiveWeightsReset` riporta i 4 pesi a 0.5; `LiveAnalysisReset` riporta finestra, hop, downsampling e soglia ai default.
+- **Calibrate**: `mubu.record` dei frame **grezzi** (prima di `zl change`) in un track da 7 colonne `@samplerate 50 @maxsize 10s @ringtail 1` = buffer circolare degli ultimi **500 frame**; allo spegnimento `getmax, getmin` → min e max di Frequency, Periodicity, Loudness, Centroid nel dict `LiveAnalysisCalibration`, `LiveAnalysisIsCalibrated` = 1. **R**: Calibrate a 0 senza uscita, IsCalibrated 0, `scaling off`.
+- **Envelope follower** (`p EnvFollower`): ingresso = live mono se `EnvelopeFollow` on, altrimenti 1 (`selector~`); `average~ 64 absolute`; gate `thresh~` con isteresi (si apre a `EnvFollowGate` dB, si chiude a Gate − 12 dB), levigato con `rampsmooth~` (salita 1 campione, discesa max(Release, 15 ms)); env = (media · gate^0.211)^e con e = 1 + 3·Sharpness per Sharpness > 0 e 1 / (1 − 3·Sharpness) per Sharpness ≤ 0 (`pow~` di Max: base nell'ingresso destro); uscita levigata con `rampsmooth~` (Attack in salita, Release in discesa). Il guadagno moltiplica l'**uscita del corpus** (`mc.*~` prima di OutputWindow), **non** il segnale Direct. Il meter Out è `snapshot~ 40` → `atodb` → arrotondato a 0.1 dB.
+
+Scelte di Claude (provvisorie, da verificare in Max):
+- YIN live con lo stesso downsampling per media del corpus (§3.2), così corpus e ingresso restano confrontabili; finestra e hop in campioni arrotondati (minimo 64 campioni); frame ogni hop sugli ultimi `LiveWinSize` ms, con finestra vuota a ogni attivazione.
+- `rampsmooth~` replicato come rampa lineare ricalcolata a ogni nuovo valore d'ingresso.
+- Calibrazione senza frame registrati (es. Calibrate in XY Control): la calibrazione precedente resta com'è; la patch probabilmente segna comunque "calibrato". Ogni Calibrate on riparte da un buffer vuoto.
+- Audio Type applica i pesi solo quando cambia; all'apertura di un progetto valgono i pesi salvati.
+- Il target live passa al motore dei grani con `GrainEngine::setLiveTarget` (thread M4); il guadagno dell'envelope follower con `applyEnvelopeFollower` sul bus del corpus (da collegare quando M4 e M6 sono uniti).
+
+Da verificare in Max: se `mubu.record` con `record 1` svuota il track; comportamento di Calibrate senza frame; arrotondamento di `mstosamps~` per `descr.winsize`; valore di Loudness nel silenzio di `pipo descr` (la calibrazione salvata nel device mostra −240 dB, il plugin usa −120 dB come nel corpus); scaling di `mubu.knn` in XY Control dopo l'uscita da Live Audio.
+
+### 3.5 Milestone 6: letture delle patch e scelte provvisorie (2026-12-21)
+Lette in `SKataRT.amxd` (OutputWindow, `poly~ Skat.PanningVoice 9`, `p Metro`, `p Quantize`, `Skat.ConcatPan~`, `M4L.cross1~`). Implementate così in `core/spatial`:
+- **Pan e Width (§8.3, dalla patch)**: azimut = Pan × 180° (±1 = dietro; il dial è "infinito", da +1 si passa a −1); le due sorgenti di ogni voce stanno a azimut − Width × 0.9° e azimut + Width × 0.9° (Width è la semi-apertura: default 90 → ±81°). Con 2 canali gli azimut sono limitati a ±90° (`p Clip`). Questo sostituisce "Pan ± Width/2" di §2.9. Resta da confermare con la misura §7.4.
+- **Variazioni a VarRate**: un solo metro per tutte le voci; a ogni tick il periodo successivo è VarRate × (1 + v/2) se v ≤ 0 e VarRate × (1 + v) se v > 0, con v = r · VarRateVar · segno (fra metà e il doppio). Ogni voce estrae: offset di Pan = r · PanVar · 180° · segno (fold ±360°), offset di Width = r · WidthVar · 90° solo positivo (fold 0…90°), offset di Spread = r · SpreadVar · segno (fold ±180, poi limitato a 0…100). r = `random 1000` × 0.001, segno = `decide`. Var = 0 azzera subito l'offset.
+- **Smooth**: l'offset raggiunge il nuovo valore con una rampa lunga quanto il periodo (`line` con tempo periodo × Smooth); senza Smooth salta.
+- **Q di VarRate**: valore ritmico più vicino fra 128n…1n al tempo dell'host (`PanModulator::quantizeVarRateMs`, comando UI della M7).
+- **Direct** passa per `spat5.pan~` come nona voce (18 ingressi = 8 voci stereo + Direct), con le stesse Pan/Width/Spread e variazioni proprie; guadagno con rampa di 50 ms.
+- **VoicePan** (Corpus Editor) è `M4L.cross1~` prima del panner: L × cos φ, R × sin φ, φ = (VoicePan + 1)/2 · 90°, cioè −3 dB per canale al centro. Nella patch l'intervallo è −50…50 (stile Live); il parametro −1…+1 vi corrisponde ×50.
+- **Layout di SKataRT** (`coll ---PairwiseSpeakers` / `---CircularSpeakers`): con 2 canali ±63° (Pairwise, default) o ±90° (Circular); 4 canali ±45°, ±135°; 8 canali ±22.5°… in ordine a coppie, oppure circolare da +22.5° in senso orario. Proposta in attesa di Davide: Stereo a ±63° e ottagono circolare da +22.5° come nell'originale (implementata in via provvisoria; la specifica diceva ±30° e −22.5°).
+- Ignorati perché specifici di Live: `p TrackMixer~` (volume e solo della traccia di Live) e Output Routing.
+
+Scelte provvisorie di Claude, da tarare su `spat5.pan~` (§7.4):
+- VBAP 2D a potenza costante; spread omni miscelato in potenza, g_i = sqrt((1 − s)·g_i² + s/N), con s = Spread / 100.
+- Arco fra casse adiacenti ≥ 180° (il retro dello Stereo): la sorgente va alla cassa più vicina. Con i default (casse ±63°, sorgenti ±81°) lo Stereo resta un passaggio pulito.
+- Ogni grano è panoramizzato da solo (serve a Scatter). I guadagni si aggiornano a ogni blocco interno (≤ dimensione del blocco dell'host) con interpolazione lineare; SKataRT aggiorna `spat5.pan~` ogni 30 ms (`speedlim 30`).
+- Scatter: lo spostamento del grano è estratto all'avvio e resta fisso; il punto centrale segue Pan (con le variazioni), così con Scatter 0 e Distance 100 % il grano segue la voce come in SKataRT. Distance e Scatter non toccano Direct. Seed fisso: il generatore riparte da Seed quando si attiva l'opzione, quando cambia Seed e a ogni avvio del trasporto.
+- Bus: il plugin dichiara 8 canali discreti in uscita; il layout scelto scrive i primi 2, 4 o 8 e lascia muti gli altri (VST3 non permette al plugin di cambiare da solo il numero di canali). Da verificare in Reaper.
+- Meter: picco per canale dall'ultima lettura della GUI.
+
+Da misurare in SKataRT (§7.4): guadagni per cassa in Stereo, 4.0 e 8 canali al variare di Pan, Width, Spread (tipo di panning di `spat5.pan~`, comportamento fuori dall'arco delle casse, unità di spread/omni), conferma di Pan × 180° e Width × 0.9°.
+
+### 3.5 Milestone 7: interfaccia, scelte provvisorie (2026-12-21)
+Codice in `plugin/src/ui/` (LookAndFeel, controlli collegati all'APVTS, pannelli con le coordinate dell'artboard A) e `plugin/src/PluginEditor.*`. Prima parte (PR 6): finestra completa con vista Play e Speaker Setup; le viste Analyze ed Edit e il display Descriptor Analysis si collegano dopo l'unione delle PR di M2 e M5.
+- **Finestra**: contenuto fisso a 1520 × 652 con trasformazione di scala; menu "%" nella barra per 100/125/150 % e angolo trascinabile fino a 150 %. Scala e tooltip salvati nello stato (`uiScale`, `uiTooltips`, non sono parametri).
+- **Font**: Inter 4.1 (SIL OFL) con le cifre tabulari applicate al font (`tnum` congelato, sottoinsieme latino), rinominato "Inter Tab", in `plugin/resources/fonts/`.
+- **Barra del device**: il pallino arancione è solo un indicatore (il bypass è quello dell'host). Le tre icone sono: scala, aiuto (tooltip con i testi d'aiuto, corretti come in §8.1) e menu con "Reset all parameters" (lo Speaker Setup resta com'è).
+- **Testo dei valori**: stile Live, tre cifre significative ("926 ms", "73.7 ms", "1.00 kHz", "1.25 s"), dB con un decimale, st con due, pan delle voci C/L/R. Doppio clic per scrivere il valore (accetta "1.2k", "1.5 s", "R50").
+- **R**: riportano ai default i valori della sezione ma non gli interruttori on/off (Filter, Direct, Descriptor Analysis) né lo Speaker Setup. R dell'inviluppo comprende Reverse, che sta nello stesso pannello.
+- **Q** (Period, Attack/Release, VarRate): valore ritmico più vicino al tempo dell'host, con la stessa regola di `PanModulator::quantizeVarRateMs`.
+- **L** (`EnvLink`): solo interfaccia (§3.3); muovere Attack porta Release allo stesso valore e viceversa.
+- **Vista Play**: posizione = colonna riportata fra minimo e massimo (inversa di `scale -1. 1. min max`); raggio del cerchio = Radius × 0.04 × deviazione standard di ciascun asse; Size da 2.5 a 14 px; Color con una scala blu → viola → verde → rosso presa dalla bozza (la colormap di `mubu.view` va confrontata in M8). Il trascinamento muove `NavigationX/Y` solo in XY Control; un anello bianco segna l'ultimo grano suonato.
+- **Uscita**: Distance, Scatter e Uniform/Gauss (non disegnati nelle bozze) stanno fra VarRate e i meter, con la stessa cella dei knob di Output; Pan, Width, Spread e VarRate restano equidistanti. Il menu Speakers usa nomi brevi (Stereo, 4.0, 8.0 C, 8.0 L/R, 8.0 circ., 7.0+Cb).
+- **Meter**: per canale dal panner; per voce (due barre L/R accanto al nome) dal picco dei grani di ciascuna voce; ingresso secondo L/R/LR. Scala −60…0 dB, caduta 20 dB/s.
+- **Senza controllo** (come in SKataRT, o in attesa della PR successiva): `LiveDownsampling`, `ScatterSeed`, `ScatterSeedFixed`, parametri delle viste Analyze ed Edit.
+
+### 3.6 Range degli assi X e Y (richiesta di Davide, 2026-12-21)
+Funzione in più rispetto a SKataRT, chiesta da Davide per togliere a mano gli outlier.
+- Di base gli assi si scalano da soli fra minimo e massimo del descrittore nel corpus analizzato (come `scale -1. 1. min max` di SKataRT), nella vista e nel kNN.
+- Parametri nuovi `NavigationXRangeMin`, `NavigationXRangeMax`, `NavigationYRangeMin`, `NavigationYRangeMax`: 0–100 % del range del corpus del descrittore scelto, default 0 e 100. Sono in fondo alla tabella per non spostare l'ordine dei parametri esistenti.
+- La vista Play mostra solo [min, max], che riempie il quadrato: grafico, cerchio del raggio e target si ridimensionano insieme.
+- **Decisione di Davide**: i grani fuori range sono esclusi anche dal suono. Il kNN non li sceglie, in XY Control e in Live Audio, e il target X/Y −1…+1 copre solo il range scelto.
+- Interfaccia: due barre lungo il bordo inferiore (X) e sinistro (Y) della vista Play. Si trascinano le maniglie o il tratto in mezzo, con il doppio clic si torna al range intero. Il pulsante R accanto a Color riporta anche i range ai default.
+
 ## 4. Interfaccia (seguire l'artboard A)
 
 Finestra unica di circa 1520 × 652 px, stile Ableton Live scuro: barra del device con pallino di accensione, pannelli con bordo nero, knob ad arco arancione (blu per Duration, Width, Spread, Chance), riquadri di variazione sotto i knob, pulsanti piccoli circolari **R**, **Q**, **L**.
@@ -232,7 +295,7 @@ Finestra unica di circa 1520 × 652 px, stile Ableton Live scuro: barra del devi
 - Rimossi: **Output Routing / Audio To Track** (specifici di Live; in Reaper c'è la matrice) e **Float** (la finestra del Corpus Editor è integrata).
 - Il riferimento al tempo e al trasporto di Live diventa il tempo e il trasporto dell'host (`AudioPlayHead`).
 - `OutputChannels` (2–16, anche dispari) è sostituito dai layout Stereo, 4.0 e 8.0 dello Speaker Setup, e **Mode** (Pairwise/Circular) è rimosso (l'ordine dei canali è nella variante di layout).
-- Aggiunti i **descrittori di CataRT** (§2.3) e la funzione **Scatter** (§2.9).
+- Aggiunti i **descrittori di CataRT** (§2.3), la funzione **Scatter** (§2.9) e il **range degli assi X/Y** della vista Play (§3.6).
 
 ## 7. Taratura contro l'originale
 

@@ -32,6 +32,8 @@ struct SynthParams
     float radiusPercent = 0.0f;
     int neighbors = 0;
     double navQuantizeBeats = 0.0; // 0 = Off; altrimenti durata in semiminime (1/8 = 0.5)
+    // Range degli assi (§3.6): frazioni 0…1 del range del corpus; lo <= hi garantito dal lettore.
+    float xLo = 0.0f, xHi = 1.0f, yLo = 0.0f, yHi = 1.0f;
 
     // Trigger (§2.6)
     TrigMode trigMode = TrigMode::Fence;
