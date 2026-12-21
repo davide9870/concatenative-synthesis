@@ -27,18 +27,23 @@ function wavFile(amp, seconds) {
 
 function run(command, opt, ...args) {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "cs-"));
-    const root = path.join(home, "concatenative-synthesis/reference/calibration");
+    const root = path.join(home, "Users/prova/concatenative-synthesis/reference/calibration");
     fs.cpSync(SRC, root, { recursive: true });
     fs.rmSync(path.join(root, "risultati"), { recursive: true, force: true });
     if (!opt.noFolder) fs.mkdirSync(path.join(root, "risultati"));
     fs.rmSync(path.join(root, "max/SKataRT.amxd"), { force: true });
-    const dev = opt.sibling ? path.join(home, "261221-skatart_clone/SKataRT.amxd") : path.join(root, "max/SKataRT.amxd");
+    const dev = opt.sibling ? path.join(home, "Users/prova/261221-skatart_clone/SKataRT.amxd") : path.join(root, "max/SKataRT.amxd");
     if (!opt.noDevice) {
         fs.mkdirSync(path.dirname(dev), { recursive: true });
         fs.writeFileSync(dev, "");
         fs.truncateSync(dev, opt.wrongDevice ? 1000 : 107685642);
     }
     let loaded = null;
+    if (opt.mubu) {
+        const pack = path.join(home, "Users/prova/Documents/Max 9/Packages/MuBu For Max");
+        fs.mkdirSync(pack, { recursive: true });
+        fs.writeFileSync(path.join(pack, "package-info.json"), JSON.stringify({ version: opt.mubu }));
+    }
 
     const names = checkPatch("cs-taratura.maxpat");
     checkPatch("cs-mubu.maxpat");
@@ -76,7 +81,7 @@ function run(command, opt, ...args) {
         close() { if (this.w && this.isopen) fs.writeFileSync(this.p, this.b); }
     }
     class MaxFolder {
-        constructor(p) { this.l = fs.readdirSync(p); this.i = 0; }
+        constructor(p) { this.l = fs.existsSync(p) ? fs.readdirSync(p) : []; this.i = 0; }
         get end() { return this.i >= this.l.length; }
         get filename() { return this.l[this.i]; }
         next() { this.i++; }
@@ -145,6 +150,10 @@ for (const [part, lines] of [["file", [1, 2]], ["skatart", [3, 4]], ["mubu", [5]
     for (let i = 1; i <= 5; i++) assert.strictEqual(/: OK/.test(r.screen["riga" + i]), lines.includes(i));
     assert(r.files["passi.txt"].endsWith("fine\n"));
 }
+assert.match(run("autotest", { mubu: "1.10.18" }).screen.esito, /^TUTTO OK/);
+r = run("autotest", { mubu: "1.10.11" });
+assert.match(r.screen.riga3, /ERRORE.*incompatibile/);
+assert.strictEqual(r.loaded, null);
 r = run("autotest", { crashed: true });
 assert(r.files["passi-crash.txt"].includes("creo gli oggetti MuBu"));
 

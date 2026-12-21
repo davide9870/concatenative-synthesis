@@ -13,6 +13,8 @@ La patch ha due pulsanti: **Auto-test** controlla che tutto funzioni, **Taratura
 
 La patch lo cerca lì, poi nelle cartelle superiori e in `261221-skatart_clone` accanto al repo. Se è altrove, premi **Scegli SKataRT.amxd**. Il controllo 3 mostra il file usato e avvisa se la dimensione non è quella della 1.8.1 di riferimento.
 
+3. Se hai installato il pacchetto **MuBu For Max** in una versione precedente alla 1.10.18, toglilo temporaneamente: insieme a SKataRT 1.8.1 fa chiudere Max (visto con la 1.10.11). Chiudi Max e sposta la cartella di MuBu da `~/Documents/Max 9/Packages` alla Scrivania. SKataRT contiene già i suoi oggetti MuBu. A taratura finita rimettila dov'era.
+
 ## Auto-test
 
 1. Apri Max da solo (non dentro Live) e apri `reference/calibration/max/cs-taratura.maxpat`.
@@ -26,7 +28,7 @@ La patch lo cerca lì, poi nelle cartelle superiori e in `261221-skatart_clone` 
 | 2. Scrittura dell'audio | Se l'audio non si accende, scegli un driver in Options > Audio Status e riprova. |
 | 3. SKataRT si carica | Leggi il percorso mostrato e copia la 1.8.1 accanto alla patch. |
 | 4. SKataRT risponde ai comandi | Manda `risultati/autotest-esito.txt`: contiene le risposte del device. |
-| 5. Analisi MuBu/PiPo | Installa **MuBu For Max** da File > Show Package Manager, riavvia Max e riprova. |
+| 5. Analisi MuBu/PiPo | Manda `risultati/autotest-esito.txt`. Se il pacchetto non è installato, serve **MuBu For Max** 1.10.18 o successivo. |
 
 L'esito completo è in `risultati/autotest-esito.txt`.
 

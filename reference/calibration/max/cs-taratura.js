@@ -214,7 +214,36 @@ function apri() {
 
 // ---------------------------------------------------------------- caricamento di SKataRT e MuBu
 
+// Un pacchetto MuBu più vecchio di quello dentro SKataRT fa chiudere Max: il device carica i
+// moduli pipo 1.10.18 e il mubu del pacchetto (visto con la 1.10.11) legge un puntatore nullo.
+function oldMubuPackage() {
+    var home = baseDir().match(/^(.*\/Users)\/[^\/]+/);
+    if (!home) return "";
+    var roots = [home[0] + "/Documents/Max 9/Packages/", home[0] + "/Documents/Max 8/Packages/",
+                 home[1] + "/Shared/Max 9/Packages/", home[1] + "/Shared/Max 8/Packages/"];
+    for (var i = 0; i < roots.length; i++) {
+        var d = new Folder(roots[i]);
+        while (!d.end) {
+            var name = d.filename;
+            d.next();
+            if (!/mubu/i.test(name)) continue;
+            var info = readText(roots[i] + name + "/package-info.json");
+            var v = info && info.match(/"version"\s*:\s*"(\d+)\.(\d+)\.(\d+)/);
+            log("pacchetto MuBu: " + roots[i] + name + ", versione " + (v ? v.slice(1).join(".") : "sconosciuta"));
+            if (!v || (v[1] * 1000 + v[2] * 1) * 1000 + v[3] * 1 < 1010018) {
+                d.close();
+                return "il pacchetto " + name + " " + (v ? v.slice(1).join(".") : "") + " è incompatibile con SKataRT (1.10.18) e fa chiudere Max: vedi LEGGIMI";
+            }
+        }
+        d.close();
+    }
+    return "";
+}
+oldMubuPackage.local = 1;
+
 function loadDevice(ok, fail) {
+    var conflict = oldMubuPackage();
+    if (conflict) { fail(conflict); return; }
     if (device) { patch.remove(device); device = null; }
     var path = devicePath || findDevice();
     if (!path) {
@@ -475,7 +504,7 @@ function testMubu() {
             else result(5, title, "ko", "righe di " + r[0].length + " valori invece di " + (2 + SEGMENT_COLUMNS.length));
             endAutotest();
         }, function (why) {
-            result(5, title, "ko", why + ". Se la console dice \"mubu: No such object\", installa MuBu For Max dal Package Manager");
+            result(5, title, "ko", why + ". Se la console dice \"mubu: No such object\", vedi LEGGIMI");
             endAutotest();
         });
     });
