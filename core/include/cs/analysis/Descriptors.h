@@ -56,9 +56,9 @@ struct AnalysisSettings
     int flatnessLowBin = 35, flatnessHighBin = 200;
 
     // Media per segmento (§3.2). false = media semplice di tutti i frame, come `chop.mean` di SKataRT.
-    // true = statistica robusta: esclude i frame sotto (massimo del segmento - robustDropDb), pitch dai
+    // true (default, per decisione di Davide) = statistica robusta: esclude i frame sotto (massimo del segmento - robustDropDb), pitch dai
     // soli frame periodici (mediana), medie spettrali pesate con l'energia, Loudness dall'energia media.
-    bool robustStats = false;
+    bool robustStats = true;
     double robustDropDb = 30.0;
 
     // Finestra, hop e FFT dai parametri del plugin (AnalyzeWinSize, AnalyzeHopSize,

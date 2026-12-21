@@ -223,8 +223,8 @@ std::vector<ParamSpec> build()
                           "Extension (not in SKataRT). Standard: the gate works on the analysis frames, as in SKataRT. Otherwise a separate short-window loudness is used."));
     addAnalysisFft(boolp("GateRefinement", "Gate Refinement", gA, true,
                          "Extension (not in SKataRT). Refine the gate opening time inside the analysis window using the time-domain energy envelope."));
-    addAnalysisFft(choice("UnitDescriptorStat", "Grain Descriptor Statistic", gA, { "Mean", "Robust" }, 0,
-                          "Extension (not in SKataRT). Mean: plain mean of all analysis frames in the grain, as in SKataRT. Robust: ignores near-silent frames, takes the pitch from periodic frames only (median) and weights spectral means by energy."));
+    addAnalysisFft(choice("UnitDescriptorStat", "Grain Descriptor Statistic", gA, { "Mean", "Robust" }, 1,
+                          "Extension (not in SKataRT), default Robust. Mean: plain mean of all analysis frames in the grain, as in SKataRT. Robust: ignores near-silent frames, takes the pitch from periodic frames only (median) and weights spectral means by energy."));
     {
         auto pr = flt("SegmentPreRoll", "Segment Pre-roll", gA, 0.0f, 20.0f, 3.0f, "ms",
                       "Extension (not in SKataRT). Segments start this much before the refined onset/gate time, so the attack is not cut. Only used with refinement on.");

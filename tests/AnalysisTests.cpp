@@ -587,7 +587,7 @@ TEST_CASE("Valori di default delle estensioni di segmentazione", "[analysis][par
     CHECK(s.gate.detectionWindow == 512);
     CHECK(s.gate.refine);
     CHECK(s.preRollMs == 3.0);
-    CHECK_FALSE(AnalysisSettings::fromParams(defaults).robustStats);
+    CHECK(AnalysisSettings::fromParams(defaults).robustStats);
 }
 
 TEST_CASE("Statistica robusta: i frame di silenzio non sporcano le medie del grano", "[analysis][units]")
@@ -598,9 +598,10 @@ TEST_CASE("Statistica robusta: i frame di silenzio non sporcano le medie del gra
     const auto fm = analyzeFrames(x, kSr, {});
     const Segment seg { 0.0, 400.0 };
 
-    const auto plain = segmentDescriptors(fm, seg, 0, 0);
+    AnalysisSettings mean;
+    mean.robustStats = false; // SKataRT: media semplice
+    const auto plain = segmentDescriptors(fm, seg, 0, 0, mean);
     AnalysisSettings robust;
-    robust.robustStats = true;
     const auto r = segmentDescriptors(fm, seg, 0, 0, robust);
 
     CHECK(std::abs(plain[kUnitPitch] - 440.0f) > 20.0f);          // media semplice sporcata dal silenzio
