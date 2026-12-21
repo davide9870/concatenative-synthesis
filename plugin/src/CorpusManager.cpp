@@ -150,6 +150,11 @@ void CorpusManager::analyzeAll(const analysis::SegmentationSettings& settings,
         });
 }
 
+void CorpusManager::editUnit(int voice, int index, const UnitEdit& edit, bool snapToZero)
+{
+    enqueue([voice, index, edit, snapToZero](Corpus& c) { return c.editUnit(voice, index, edit, snapToZero); });
+}
+
 void CorpusManager::clearVoice(int voice)
 {
     enqueue([voice](Corpus& c) {

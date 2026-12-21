@@ -25,6 +25,7 @@ target_sources(cs_core PRIVATE
     src/synth/Knn.cpp
     src/synth/SynthParams.cpp
     src/synth/GrainEngine.cpp
+    src/synth/MonitorPlayer.cpp
 )
 
 # Milestone 6: uscita multicanale (VBAP 2D con spread omni), variazioni a VarRate, Scatter, meter

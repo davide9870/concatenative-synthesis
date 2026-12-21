@@ -114,14 +114,14 @@ VoicesSection::VoicesSection(EditorHost& h) : Section(h, { 14, 76, 249, 459 })
 void VoicesSection::tick(float dt)
 {
     auto& proc = host.processor();
-    const auto corpus = proc.getCorpusState();
+    const auto corpus = proc.getCorpusManager().snapshot();
     for (int v = 0; v < kNumVoices; ++v)
     {
         auto& row = rows[size_t(v)];
-        // Nome della voce dallo stato del corpus (Milestone 2), altrimenti "Voice N".
-        juce::String name = corpus.isValid() && v < corpus.getNumChildren()
-                                ? corpus.getChild(v).getProperty("name").toString()
-                                : juce::String();
+        // Nome della voce dal primo file (come SKataRT), altrimenti "Voice N".
+        juce::String name = corpus != nullptr ? juce::String(corpus->voice(v).name()) : juce::String();
+        if (name.isNotEmpty())
+            name = juce::File(name).getFileNameWithoutExtension();
         if (name.isEmpty())
             name = "Voice " + juce::String(v + 1);
         if (row.name->getText() != name)
@@ -173,21 +173,6 @@ void NavigationSection::paintContent(juce::Graphics& g)
 
 namespace
 {
-class PendingView final : public juce::Component
-{
-public:
-    void paint(juce::Graphics& g) override
-    {
-        g.fillAll(colours::viewBg);
-        g.setColour(colours::accent);
-        g.drawRect(getLocalBounds(), 1);
-        g.setFont(font(11.0f));
-        g.setColour(colours::viewLabel);
-        g.drawFittedText(text, getLocalBounds().reduced(40), juce::Justification::centred, 4);
-    }
-    juce::String text;
-};
-
 std::vector<std::pair<int, juce::String>> descriptorSections()
 {
     return { { 0, "SKataRT" }, { 5, juce::String::fromUTF8("SKataRT \xc2\xb7 calcolati, prima nascosti") },
@@ -214,16 +199,20 @@ CorpusEditorSection::CorpusEditorSection(EditorHost& h) : Section(h, { 268, 41, 
 
     play = std::make_unique<CorpusPlayView>(ctx);
     place(*play, 278, 96, 526, 526);
-    auto pending = std::make_unique<PendingView>();
-    place(*pending, 278, 96, 526, 526);
-    placeholder = std::move(pending);
+    analyzeV = std::make_unique<AnalyzeView>(host);
+    place(*analyzeV, 278, 96, 526, 526);
+    editV = std::make_unique<EditView>(host);
+    place(*editV, 278, 96, 526, 526);
+    selectLast.setTooltip("Select the last grain played.");
+    selectLast.onClick = [this] { editV->selectLast(); };
+    place(selectLast, 704, 70, 43, 17);
     tick(0.0f);
 }
 
 void CorpusEditorSection::tick(float)
 {
     const int v = int(ctx.value("CorpusView"));
-    if (v != view || placeholder->isVisible() == (v == 0))
+    if (v != view)
     {
         view = v;
         const bool playMode = view == 0;
@@ -232,17 +221,26 @@ void CorpusEditorSection::tick(float)
                          static_cast<juce::Component*>(menuSize.get()), static_cast<juce::Component*>(menuColor.get()),
                          static_cast<juce::Component*>(descrReset.get()) })
             c->setVisible(playMode);
-        placeholder->setVisible(!playMode);
-        static_cast<PendingView*>(placeholder.get())->text =
-            view == 1 ? "Analyze: import, segmentation and descriptor analysis of the selected voice.\n"
-                        "This view is connected to the corpus manager in the next update."
-                      : "Edit: grain table, waveform and per-grain Begin / End / Gain / Transp.\n"
-                        "This view is connected to the corpus manager in the next update.";
+        analyzeV->setVisible(view == 1);
+        editV->setVisible(view == 2);
+        selectLast.setVisible(view == 2);
         repaint();
     }
-    play->setCorpus(host.processor().getDisplayCorpus());
-    play->setLastPlayed(host.processor().getLastPlayedUnit());
-    play->refresh();
+    // Le viste Analyze ed Edit restano aggiornate anche nascoste (lo stato dell'analisi e la selezione).
+    analyzeV->tick();
+    editV->tick();
+    const int voiceSel = int(ctx.value("CorpusVoiceSelection"));
+    if (voiceSel != shownVoice)
+    {
+        shownVoice = voiceSel;
+        repaint(0, 70 - origin.y, getWidth(), 18);
+    }
+    if (view == 0)
+    {
+        play->setCorpus(host.processor().getDisplayCorpus());
+        play->setLastPlayed(host.processor().getLastPlayedUnit());
+        play->refresh();
+    }
 }
 
 void CorpusEditorSection::paintContent(juce::Graphics& g)
@@ -261,7 +259,12 @@ void CorpusEditorSection::paintContent(juce::Graphics& g)
         text(g, "Load & segment samples, import sample corpus files, export current set as corpus file", 276, 70, 530,
              14, 10.0f);
     else
-        text(g, "Activate/deactivate & fine-tune grains", 276, 70, 530, 14, 10.0f);
+    {
+        text(g, "Voice " + juce::String(int(ctx.value("CorpusVoiceSelection")) + 1), 276, 70, 50, 17, 11.0f, true,
+             colours::viewLabel);
+        text(g, "Activate/deactivate & fine-tune grains", 326, 70, 300, 17, 10.0f);
+        text(g, "Last grain", 750, 70, 56, 17, 10.0f, false, colours::text, juce::Justification::centredRight);
+    }
 }
 
 // ---------------------------------------------------------------------------------------- Control Mode
@@ -300,6 +303,16 @@ void ControlModeSection::paintContent(juce::Graphics& g)
 
 // ---------------------------------------------------------------------------------------- Env Follow
 
+void EnvFollowSection::tick(float)
+{
+    const float db = host.processor().getEnvFollowerMeterDb();
+    if (std::abs(db - outDb) > 0.05f)
+    {
+        outDb = db;
+        repaint(1182 - origin.x, 64 - origin.y, 46, 84);
+    }
+}
+
 EnvFollowSection::EnvFollowSection(EditorHost& h) : Section(h, { 981, 41, 248, 108 })
 {
     enable = std::make_unique<TitleToggle>(ctx, "EnvelopeFollow", "Env Follow");
@@ -312,7 +325,7 @@ EnvFollowSection::EnvFollowSection(EditorHost& h) : Section(h, { 981, 41, 248, 1
 
 void EnvFollowSection::paintContent(juce::Graphics& g)
 {
-    // Out (EnvFollowerOutenv): solo visualizzazione. Il valore arriva dall'envelope follower (PR della M5).
+    // Out (EnvFollowerOutenv): solo visualizzazione del guadagno dell'envelope follower, scala −60…0 dB.
     text(g, "Out", 1190, 67, 30, 14, 10.0f, false, colours::text, juce::Justification::centred);
     const int rx = 1198 - origin.x, top = 84 - origin.y, bottom = 126 - origin.y;
     g.setColour(colours::border);
@@ -320,11 +333,13 @@ void EnvFollowSection::paintContent(juce::Graphics& g)
     g.setColour(colours::field.brighter(0.15f));
     g.fillRect(rx, top, 4, bottom - top);
     juce::Path tri;
-    const float ty = float(top) + 6.0f;
+    const float frac = juce::jlimit(0.0f, 1.0f, (outDb + 60.0f) / 60.0f);
+    const float ty = float(bottom) - 6.0f - frac * float(bottom - top - 12);
     tri.addTriangle(float(rx) + 4.0f, ty, float(rx) + 13.0f, ty - 6.0f, float(rx) + 13.0f, ty + 6.0f);
     g.setColour(juce::Colours::white);
     g.fillPath(tri);
-    text(g, "0.0 dB", 1182, 130, 46, 14, 10.0f, false, colours::text, juce::Justification::centred);
+    text(g, outDb <= -99.0f ? juce::String("-inf") : juce::String(outDb, 1) + " dB", 1182, 130, 46, 14, 10.0f, false,
+         colours::text, juce::Justification::centred);
 }
 
 // ---------------------------------------------------------------------------------------- Trigger
@@ -389,9 +404,8 @@ LiveAudioSection::LiveAudioSection(EditorHost& h) : Section(h, { 817, 154, 690, 
     place(*thresh, 1453, 221, 45, 15);
     calibrate = std::make_unique<TitleToggle>(ctx, "LiveCalibrate", "Calibrate");
     place(*calibrate, 1355, 247, 110, 16);
-    // Reset della calibrazione (LiveAnalysisCalibrationReset): la calibrazione sta nello stato del Live (PR della M5).
-    roundButton(calibrationReset, "R", "Reset (remove) calibration.", 1482, 247, [] {});
-    calibrationReset->setEnabled(false);
+    roundButton(calibrationReset, "R", "Reset (remove) calibration.", 1482, 247,
+                [this] { host.processor().resetLiveCalibration(); });
     tick(0.0f);
 }
 
@@ -401,8 +415,26 @@ void LiveAudioSection::tick(float)
     const float a = ctx.value("ControlMode") >= 0.5f ? 1.0f : kDisabledAlpha;
     if (std::abs(getAlpha() - a) > 0.01f)
         setAlpha(a);
+    const auto d = host.processor().getLiveDisplay();
+    if (d != display)
+    {
+        display = d;
+        repaint(1052 - origin.x, 183 - origin.y, 291, 68);
+    }
     repaint(0, 95, 240, 14); // valori dei pesi
 }
+
+namespace
+{
+juce::String noteName(float hz)
+{
+    if (!(hz > 0.0f))
+        return juce::String::fromUTF8("\xe2\x80\x93");
+    static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const int midi = int(std::lround(69.0 + 12.0 * std::log2(double(hz) / 440.0)));
+    return juce::String(names[((midi % 12) + 12) % 12]) + juce::String(midi / 12 - 1);
+}
+} // namespace
 
 void LiveAudioSection::paintContent(juce::Graphics& g)
 {
@@ -420,15 +452,36 @@ void LiveAudioSection::paintContent(juce::Graphics& g)
     g.setColour(colours::border);
     g.fillRect(1043 - origin.x, 162 - origin.y, 1, 114);
 
-    // Display dei descrittori live (valori dall'analisi del Live, PR della M5).
+    // Display dei descrittori live: mediana a 3 frame di Pitch (Hz), Periodicity, Loudness (dB), Brightness (Hz).
     const auto box = juce::Rectangle<int>(1052 - origin.x, 183 - origin.y, 291, 68);
     g.setColour(juce::Colours::black);
     g.fillRoundedRectangle(box.toFloat(), 3.0f);
+    const bool active = ctx.value("ControlMode") >= 0.5f && ctx.value("LiveAnalysisActive") >= 0.5f;
     for (int i = 0; i < 4; ++i)
     {
+        const float v = display[size_t(i)];
+        const bool valid = active && std::isfinite(v) && (i != 2 || v > -119.0f);
+        // Barre: Pitch 50 Hz–2 kHz (log), Periodicity 0–1, Loudness −60…0 dB, Brightness 0–8 kHz.
+        float frac = 0.0f;
+        juce::String t = juce::String::fromUTF8("\xe2\x80\x93");
+        if (valid)
+        {
+            switch (i)
+            {
+                case 0: frac = v > 0.0f ? float(std::log(v / 50.0) / std::log(40.0)) : 0.0f; t = noteName(v); break;
+                case 1: frac = v; t = juce::String(v, 2); break;
+                case 2: frac = (v + 60.0f) / 60.0f; t = juce::String(juce::roundToInt(v)) + " dB"; break;
+                default: frac = v / 8000.0f; t = juce::String(juce::roundToInt(v)) + "Hz"; break;
+            }
+        }
+        frac = juce::jlimit(0.0f, 1.0f, frac);
         text(g, names[i], 1060, 188 + i * 15, 100, 15, 10.0f, false, colours::accent);
-        text(g, juce::String::fromUTF8("\xe2\x80\x93"), 1290, 188 + i * 15, 45, 15, 10.0f, false, colours::accent,
-             juce::Justification::centredRight);
+        if (frac > 0.0f)
+        {
+            g.setColour(colours::accentBlue);
+            g.fillRect(juce::Rectangle<float>(float(1128 - origin.x), float(192 + i * 15 - origin.y), 100.0f * frac, 6.0f));
+        }
+        text(g, t, 1270, 188 + i * 15, 65, 15, 10.0f, false, colours::accent, juce::Justification::centredRight);
     }
     const auto dim = colours::textDim;
     text(g, "Window Size [ms]", 1356, 183, 95, 15, 10.0f, false, dim);

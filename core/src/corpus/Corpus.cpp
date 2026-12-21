@@ -123,6 +123,69 @@ void Corpus::reanalyzeUnits(int v)
     }
 }
 
+long long Corpus::nearestZeroCrossing(const CorpusFile& f, long long sample, long long maxDistance)
+{
+    const long long n = f.numSamples();
+    if (n < 2)
+        return std::clamp(sample, 0LL, n);
+    auto mono = [&](long long i) {
+        float s = 0.0f;
+        for (const auto& ch : f.channels)
+            s += ch[size_t(i)];
+        return s;
+    };
+    // Un passaggio fra i e i+1 (cambio di segno o campione nullo): si prende il campione più vicino a zero.
+    for (long long d = 0; d <= maxDistance; ++d)
+        for (const long long i : { sample - d, sample + d })
+        {
+            if (i < 0 || i + 1 >= n)
+                continue;
+            const float a = mono(i), b = mono(i + 1);
+            if (a == 0.0f)
+                return i;
+            if ((a < 0.0f) != (b < 0.0f))
+                return std::abs(a) <= std::abs(b) ? i : i + 1;
+        }
+    return std::clamp(sample, 0LL, n);
+}
+
+bool Corpus::editUnit(int v, int index, const UnitEdit& e, bool snapToZero)
+{
+    auto& voice = voices.at(size_t(v));
+    if (index < 0 || index >= int(voice.units.size()))
+        return false;
+    auto& u = voice.units[size_t(index)];
+    u.active = e.active;
+    u.gainDb = e.gainDb;
+    u.transpSt = e.transpSt;
+    if (u.fileIndex < 0 || u.fileIndex >= int(voice.files.size()))
+        return true;
+
+    const auto& file = *voice.files[size_t(u.fileIndex)];
+    const long long n = file.numSamples();
+    long long b = msToSample(e.startMs, sampleRate, n);
+    long long en = msToSample(e.endMs, sampleRate, n);
+    if (snapToZero)
+    {
+        const auto maxD = (long long)std::llround(0.005 * sampleRate);
+        b = nearestZeroCrossing(file, b, maxD);
+        en = nearestZeroCrossing(file, en, maxD);
+    }
+    b = std::clamp(b, 0LL, std::max(0LL, n - 1));
+    en = std::clamp(en, b + 1, std::max(b + 1, n));
+    if (b == u.beginSample && en == u.endSample)
+        return true;
+
+    u.beginSample = b;
+    u.endSample = en;
+    u.startMs = 1000.0 * double(b) / sampleRate;
+    u.endMs = 1000.0 * double(en) / sampleRate;
+    const AnalysisSettings as = voice.segmentation.analysisSettings(voice.analysis);
+    const auto frames = analyzeFrames(mixToMono(file.channels), sampleRate, as);
+    u.descr = segmentDescriptors(frames, { u.startMs, u.endMs }, v, u.unitIndex, as);
+    return true;
+}
+
 int Corpus::numUnits() const
 {
     int n = 0;

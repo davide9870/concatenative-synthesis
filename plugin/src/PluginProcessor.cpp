@@ -214,6 +214,11 @@ void ConcatSynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         spatializer.endBlock();
     }
 
+    // Ascolto della vista Edit, fuori dal panner.
+    if (numOut > 0)
+        monitor.process(corpus != nullptr ? &corpus->corpus : nullptr, getSampleRate(), buffer.getWritePointer(0),
+                        numOut > 1 ? buffer.getWritePointer(1) : nullptr, numSamples);
+
     // Ultimo grano suonato (non silenziato) per la vista Play.
     const auto numEvents = engine.numEvents();
     for (auto i = numEvents - 1; i >= juce::jmax(lastEventSeen, numEvents - synth::GrainEngine::kEventLog); --i)

@@ -3,6 +3,7 @@
 // Pannelli dell'artboard A. Ogni pannello conosce il proprio rettangolo nella finestra 1520 × 652 e
 // posiziona i controlli con le coordinate assolute misurate sulle bozze (vedi docs/design-spec.md).
 
+#include "ui/CorpusViews.h"
 #include "ui/UiCommands.h"
 #include "ui/Views.h"
 #include "ui/Widgets.h"
@@ -115,6 +116,8 @@ public:
     explicit CorpusEditorSection(EditorHost&);
     void tick(float dt) override;
     CorpusPlayView& playView() noexcept { return *play; }
+    AnalyzeView& analyzeView() noexcept { return *analyzeV; }
+    EditView& editView() noexcept { return *editV; }
 
 private:
     void paintContent(juce::Graphics&) override;
@@ -122,8 +125,10 @@ private:
     std::unique_ptr<ParamMenu> menuX, menuY, menuSize, menuColor;
     std::unique_ptr<RoundButton> descrReset;
     std::unique_ptr<CorpusPlayView> play;
-    std::unique_ptr<juce::Component> placeholder; // Analyze / Edit: arrivano con la PR del corpus
-    int view = 0;
+    std::unique_ptr<AnalyzeView> analyzeV;
+    std::unique_ptr<EditView> editV;
+    juce::TextButton selectLast { "Select" };
+    int view = -1, shownVoice = -1;
 };
 
 // ------------------------------------------------------------------------- colonna destra
@@ -147,11 +152,13 @@ class EnvFollowSection final : public Section
 {
 public:
     explicit EnvFollowSection(EditorHost&);
+    void tick(float dt) override;
 
 private:
     void paintContent(juce::Graphics&) override;
     std::unique_ptr<TitleToggle> enable;
     std::unique_ptr<Knob> sharpness, gate, attack, release;
+    float outDb = 0.0f;
 };
 
 class TriggerSection final : public Section
@@ -183,6 +190,7 @@ private:
     std::unique_ptr<RoundButton> weightsReset, analysisReset, calibrationReset;
     std::unique_ptr<TitleToggle> analysis, calibrate;
     std::unique_ptr<NumberField> win, hop, thresh;
+    std::array<float, 4> display {};
 };
 
 class EnvParamsSection final : public Section
