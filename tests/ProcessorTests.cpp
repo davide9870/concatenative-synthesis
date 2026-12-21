@@ -190,6 +190,9 @@ TEST_CASE_METHOD(JuceFixture, "Real-time: processBlock non alloca", "[plugin][re
 TEST_CASE("Il contatore di allocazioni funziona", "[realtime]")
 {
     cs::test::ScopedAllocationCheck check;
-    auto p = std::make_unique<int>(42);
+    // Il compilatore può eliminare una coppia new/delete inutilizzata (C++14): il puntatore
+    // passa da una variabile volatile, così l'allocazione resta.
+    auto* volatile p = new int(42);
     CHECK(check.count() == 1);
+    delete p;
 }

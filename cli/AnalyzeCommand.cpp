@@ -42,6 +42,8 @@ std::string fmt(double v)
 
 } // namespace
 
+int analyzeCommand(const juce::StringArray& args); // dichiarata anche in main.cpp
+
 int analyzeCommand(const juce::StringArray& args)
 {
     juce::Array<juce::File> inputs;
