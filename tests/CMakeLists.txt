@@ -33,3 +33,8 @@ set_source_files_properties(AnalysisTests.cpp CorpusTests.cpp PROPERTIES
 target_sources(cs_tests PRIVATE LiveTests.cpp LiveProcessorTests.cpp)
 set_source_files_properties(LiveTests.cpp LiveProcessorTests.cpp PROPERTIES
     COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-float-equal>")
+
+# Milestone 7 (parte 2): viste Analyze ed Edit, modifica dei grani, ascolto
+target_sources(cs_tests PRIVATE CorpusViewTests.cpp)
+set_source_files_properties(CorpusViewTests.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-float-equal>")

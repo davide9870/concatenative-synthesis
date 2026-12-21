@@ -21,7 +21,10 @@ enum class ResetGroup
     Envelope,        // EnvReset
     Filter,          // FiltReset
     TranspGain,      // TranspGainReset
-    Output           // OutputReset
+    Output,          // OutputReset
+    Chop,            // ChopReset (R della vista Analyze in modalità Chop)
+    Gate,            // GateReset
+    Onset            // OnsetReset (le estensioni §3.2 restano: R riporta i parametri di SKataRT)
 };
 
 // Parametri riportati al default da ciascun R. Gli interruttori on/off di sezione (Filter, Direct,

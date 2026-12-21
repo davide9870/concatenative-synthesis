@@ -114,14 +114,14 @@ VoicesSection::VoicesSection(EditorHost& h) : Section(h, { 14, 76, 249, 459 })
 void VoicesSection::tick(float dt)
 {
     auto& proc = host.processor();
-    const auto corpus = proc.getCorpusState();
+    const auto corpus = proc.getCorpusManager().snapshot();
     for (int v = 0; v < kNumVoices; ++v)
     {
         auto& row = rows[size_t(v)];
-        // Nome della voce dallo stato del corpus (Milestone 2), altrimenti "Voice N".
-        juce::String name = corpus.isValid() && v < corpus.getNumChildren()
-                                ? corpus.getChild(v).getProperty("name").toString()
-                                : juce::String();
+        // Nome della voce dal primo file (come SKataRT), altrimenti "Voice N".
+        juce::String name = corpus != nullptr ? juce::String(corpus->voice(v).name()) : juce::String();
+        if (name.isNotEmpty())
+            name = juce::File(name).getFileNameWithoutExtension();
         if (name.isEmpty())
             name = "Voice " + juce::String(v + 1);
         if (row.name->getText() != name)
@@ -173,21 +173,6 @@ void NavigationSection::paintContent(juce::Graphics& g)
 
 namespace
 {
-class PendingView final : public juce::Component
-{
-public:
-    void paint(juce::Graphics& g) override
-    {
-        g.fillAll(colours::viewBg);
-        g.setColour(colours::accent);
-        g.drawRect(getLocalBounds(), 1);
-        g.setFont(font(11.0f));
-        g.setColour(colours::viewLabel);
-        g.drawFittedText(text, getLocalBounds().reduced(40), juce::Justification::centred, 4);
-    }
-    juce::String text;
-};
-
 std::vector<std::pair<int, juce::String>> descriptorSections()
 {
     return { { 0, "SKataRT" }, { 5, juce::String::fromUTF8("SKataRT \xc2\xb7 calcolati, prima nascosti") },
@@ -214,16 +199,20 @@ CorpusEditorSection::CorpusEditorSection(EditorHost& h) : Section(h, { 268, 41, 
 
     play = std::make_unique<CorpusPlayView>(ctx);
     place(*play, 278, 96, 526, 526);
-    auto pending = std::make_unique<PendingView>();
-    place(*pending, 278, 96, 526, 526);
-    placeholder = std::move(pending);
+    analyzeV = std::make_unique<AnalyzeView>(host);
+    place(*analyzeV, 278, 96, 526, 526);
+    editV = std::make_unique<EditView>(host);
+    place(*editV, 278, 96, 526, 526);
+    selectLast.setTooltip("Select the last grain played.");
+    selectLast.onClick = [this] { editV->selectLast(); };
+    place(selectLast, 704, 70, 43, 17);
     tick(0.0f);
 }
 
 void CorpusEditorSection::tick(float)
 {
     const int v = int(ctx.value("CorpusView"));
-    if (v != view || placeholder->isVisible() == (v == 0))
+    if (v != view)
     {
         view = v;
         const bool playMode = view == 0;
@@ -232,17 +221,26 @@ void CorpusEditorSection::tick(float)
                          static_cast<juce::Component*>(menuSize.get()), static_cast<juce::Component*>(menuColor.get()),
                          static_cast<juce::Component*>(descrReset.get()) })
             c->setVisible(playMode);
-        placeholder->setVisible(!playMode);
-        static_cast<PendingView*>(placeholder.get())->text =
-            view == 1 ? "Analyze: import, segmentation and descriptor analysis of the selected voice.\n"
-                        "This view is connected to the corpus manager in the next update."
-                      : "Edit: grain table, waveform and per-grain Begin / End / Gain / Transp.\n"
-                        "This view is connected to the corpus manager in the next update.";
+        analyzeV->setVisible(view == 1);
+        editV->setVisible(view == 2);
+        selectLast.setVisible(view == 2);
         repaint();
     }
-    play->setCorpus(host.processor().getDisplayCorpus());
-    play->setLastPlayed(host.processor().getLastPlayedUnit());
-    play->refresh();
+    // Le viste Analyze ed Edit restano aggiornate anche nascoste (lo stato dell'analisi e la selezione).
+    analyzeV->tick();
+    editV->tick();
+    const int voiceSel = int(ctx.value("CorpusVoiceSelection"));
+    if (voiceSel != shownVoice)
+    {
+        shownVoice = voiceSel;
+        repaint(0, 70 - origin.y, getWidth(), 18);
+    }
+    if (view == 0)
+    {
+        play->setCorpus(host.processor().getDisplayCorpus());
+        play->setLastPlayed(host.processor().getLastPlayedUnit());
+        play->refresh();
+    }
 }
 
 void CorpusEditorSection::paintContent(juce::Graphics& g)
@@ -261,7 +259,12 @@ void CorpusEditorSection::paintContent(juce::Graphics& g)
         text(g, "Load & segment samples, import sample corpus files, export current set as corpus file", 276, 70, 530,
              14, 10.0f);
     else
-        text(g, "Activate/deactivate & fine-tune grains", 276, 70, 530, 14, 10.0f);
+    {
+        text(g, "Voice " + juce::String(int(ctx.value("CorpusVoiceSelection")) + 1), 276, 70, 50, 17, 11.0f, true,
+             colours::viewLabel);
+        text(g, "Activate/deactivate & fine-tune grains", 326, 70, 300, 17, 10.0f);
+        text(g, "Last grain", 750, 70, 56, 17, 10.0f, false, colours::text, juce::Justification::centredRight);
+    }
 }
 
 // ---------------------------------------------------------------------------------------- Control Mode

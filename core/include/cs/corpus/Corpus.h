@@ -57,6 +57,16 @@ struct CorpusVoice
     std::string name() const;            // dal primo file (come SKataRT)
 };
 
+// Valori di un grano modificati nella vista Edit (EditActive, EditBeg, EditEnd, EditGain, EditTransp).
+struct UnitEdit
+{
+    bool active = true;
+    double startMs = 0.0;  // nel file
+    double endMs = 0.0;
+    float gainDb = 0.0f;
+    float transpSt = 0.0f;
+};
+
 enum class ImportMode
 {
     Add = 0,    // AnalyzeImportSampleMode = Add
@@ -95,6 +105,14 @@ public:
     // o dopo una modifica in Edit). Non cambia i confini.
     // Usa le impostazioni di analisi della voce (CorpusVoice::analysis).
     void reanalyzeUnits(int v);
+
+    // EditStore: applica i valori al grano `index` della voce (ordine di CorpusVoice::units).
+    // Inizio e fine sono limitati al file (almeno 1 campione); con snapToZero vengono spostati sul
+    // passaggio per lo zero più vicino (entro 5 ms). Se i confini cambiano, i descrittori del grano
+    // vengono ricalcolati. Restituisce false se il grano non esiste.
+    bool editUnit(int v, int index, const UnitEdit& e, bool snapToZero = false);
+    // Passaggio per lo zero più vicino a `sample` (mono del file) entro maxDistance campioni.
+    static long long nearestZeroCrossing(const CorpusFile& f, long long sample, long long maxDistance);
 
     int numUnits() const;
     int numFiles() const;

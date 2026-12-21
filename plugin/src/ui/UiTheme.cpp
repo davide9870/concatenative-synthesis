@@ -118,6 +118,9 @@ void LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int w, int h
     if (style == juce::Slider::LinearBar || style == juce::Slider::LinearBarVertical)
     {
         // Campo numerico: riquadro scuro con bordo nero; il testo è il text box sovrapposto.
+        // "plain": solo testo (viste Analyze ed Edit).
+        if (s.getProperties().getWithDefault("plain", false))
+            return;
         auto box = s.getLocalBounds().toFloat().reduced(0.5f);
         g.setColour(s.findColour(juce::Slider::backgroundColourId));
         g.fillRect(box);
@@ -149,7 +152,8 @@ juce::Label* LookAndFeel::createSliderTextBox(juce::Slider& s)
 {
     auto* l = LookAndFeel_V4::createSliderTextBox(s);
     l->setFont(font(10.0f));
-    l->setJustificationType(juce::Justification::centred);
+    l->setJustificationType(s.getProperties().getWithDefault("right", false) ? juce::Justification::centredRight
+                                                                               : juce::Justification::centred);
     l->setColour(juce::Label::textColourId, s.findColour(juce::Slider::textBoxTextColourId));
     l->setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     l->setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
@@ -188,6 +192,28 @@ void LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& b, const
         g.drawEllipse(c, 1.0f);
         return;
     }
+    // Viste Analyze ed Edit: "pill" = contorno arancione arrotondato, "outline" = contorno rettangolare;
+    // pieni di arancione quando attivi.
+    const bool pill = b.getProperties().getWithDefault("pill", false);
+    if (pill || b.getProperties().getWithDefault("outline", false))
+    {
+        const auto c = r.reduced(0.75f);
+        const float radius = pill ? c.getHeight() * 0.5f : 1.0f;
+        const float a = b.isEnabled() ? 1.0f : 0.4f;
+        if (on || down)
+        {
+            g.setColour(colours::accent.withMultipliedAlpha(a * (down && !on ? 0.35f : 1.0f)));
+            g.fillRoundedRectangle(c, radius);
+        }
+        else if (over)
+        {
+            g.setColour(colours::accent.withAlpha(0.12f));
+            g.fillRoundedRectangle(c, radius);
+        }
+        g.setColour(colours::accent.withMultipliedAlpha(a));
+        g.drawRoundedRectangle(c, radius, 1.5f);
+        return;
+    }
     const bool grid = b.getProperties().getWithDefault("tab", false);
     g.setColour(fill);
     if (grid)
@@ -203,6 +229,8 @@ void LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& b, const
 juce::Font LookAndFeel::getTextButtonFont(juce::TextButton& b, int)
 {
     const bool round = b.getProperties().getWithDefault("round", false);
+    if (b.getProperties().getWithDefault("pill", false) || b.getProperties().getWithDefault("outline", false))
+        return font(11.0f);
     return font(round ? 9.0f : 10.0f);
 }
 
@@ -240,7 +268,24 @@ void LookAndFeel::positionComboBoxText(juce::ComboBox& box, juce::Label& label)
 {
     label.setBounds(4, 0, box.getWidth() - 20, box.getHeight());
     label.setFont(getComboBoxFont(box));
-    label.setJustificationType(juce::Justification::centredLeft);
+    label.setJustificationType(box.getJustificationType());
+}
+
+void LookAndFeel::drawTableHeaderBackground(juce::Graphics& g, juce::TableHeaderComponent& header)
+{
+    g.fillAll(colours::field);
+    g.setColour(colours::knobTrack);
+    g.fillRect(0, header.getHeight() - 1, header.getWidth(), 1);
+}
+
+void LookAndFeel::drawTableHeaderColumn(juce::Graphics& g, juce::TableHeaderComponent&, const juce::String& name, int,
+                                        int w, int h, bool, bool, int)
+{
+    g.setColour(colours::text);
+    g.setFont(font(11.0f, true));
+    g.drawText(name, 6, 0, w - 8, h, juce::Justification::centredLeft, true);
+    g.setColour(colours::border);
+    g.fillRect(w - 1, 0, 1, h);
 }
 
 juce::Font LookAndFeel::getPopupMenuFont()
