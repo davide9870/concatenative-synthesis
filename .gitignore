@@ -6,3 +6,8 @@ cmake-build-*/
 .idea/
 *.user
 compile_commands.json
+
+# Device IRCAM: solo sul Mac, mai nel repo
+*.amxd
+*.mxf
+*.mxo
