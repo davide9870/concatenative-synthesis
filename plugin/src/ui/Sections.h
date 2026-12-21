@@ -147,11 +147,13 @@ class EnvFollowSection final : public Section
 {
 public:
     explicit EnvFollowSection(EditorHost&);
+    void tick(float dt) override;
 
 private:
     void paintContent(juce::Graphics&) override;
     std::unique_ptr<TitleToggle> enable;
     std::unique_ptr<Knob> sharpness, gate, attack, release;
+    float outDb = 0.0f;
 };
 
 class TriggerSection final : public Section
@@ -183,6 +185,7 @@ private:
     std::unique_ptr<RoundButton> weightsReset, analysisReset, calibrationReset;
     std::unique_ptr<TitleToggle> analysis, calibrate;
     std::unique_ptr<NumberField> win, hop, thresh;
+    std::array<float, 4> display {};
 };
 
 class EnvParamsSection final : public Section
