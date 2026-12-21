@@ -20,3 +20,8 @@ set_source_files_properties(CoreParametersTests.cpp ProcessorTests.cpp SynthKnnT
 target_sources(cs_tests PRIVATE AnalysisTests.cpp CorpusTests.cpp)
 set_source_files_properties(AnalysisTests.cpp CorpusTests.cpp PROPERTIES
     COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-float-equal>")
+
+# Milestone 5: Live Audio ed envelope follower
+target_sources(cs_tests PRIVATE LiveTests.cpp LiveProcessorTests.cpp)
+set_source_files_properties(LiveTests.cpp LiveProcessorTests.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-float-equal>")
