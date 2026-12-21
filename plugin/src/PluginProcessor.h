@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CorpusManager.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
@@ -43,6 +45,8 @@ public:
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts; }
     // Nodo dello stato con il corpus (file, segmentazione, descrittori): riempito dalla Milestone 2.
     juce::ValueTree getCorpusState() { return apvts.state.getChildWithName(kCorpusId); }
+    // Corpus: importazione, segmentazione e analisi su thread di lavoro (Milestone 2).
+    CorpusManager& getCorpusManager() noexcept { return corpusManager; }
 
     static const juce::Identifier kStateId;
     static const juce::Identifier kCorpusId;
@@ -53,6 +57,7 @@ private:
     void ensureCorpusNode();
 
     juce::AudioProcessorValueTreeState apvts;
+    CorpusManager corpusManager;
 
     std::atomic<float>* directEnable = nullptr;
     std::atomic<float>* directGainDb = nullptr;

@@ -3,6 +3,7 @@ add_library(cs_plugin_shared INTERFACE)
 target_sources(cs_plugin_shared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PluginProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ParameterLayout.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/CorpusManager.cpp
 )
 target_include_directories(cs_plugin_shared INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(cs_plugin_shared INTERFACE
