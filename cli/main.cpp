@@ -3,7 +3,7 @@
 //   cs-cli layouts                   layout degli altoparlanti
 //   cs-cli render --in IN.wav --out OUT.wav [--layout N] [--block N] [--set Id=valore ...]
 //                                    render offline attraverso il processore del plugin
-// In Milestone 2 si aggiungono l'importazione, la segmentazione e l'esportazione dei descrittori.
+//   cs-cli analyze --in FILE|DIR [...]  importazione, segmentazione ed esportazione dei descrittori (M2)
 
 #include "PluginProcessor.h"
 #include "cs/Parameters.h"
@@ -13,6 +13,8 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <iostream>
+
+int analyzeCommand(const juce::StringArray& args); // AnalyzeCommand.cpp
 
 namespace
 {
@@ -217,7 +219,8 @@ void usage()
     std::cout << cs::kPluginName << " CLI\n"
               << "  cs-cli params [--csv]\n"
               << "  cs-cli layouts\n"
-              << "  cs-cli render --in IN.wav --out OUT.wav [--layout N] [--block N] [--set Id=valore ...]\n";
+              << "  cs-cli render --in IN.wav --out OUT.wav [--layout N] [--block N] [--set Id=valore ...]\n"
+              << "  cs-cli analyze --in FILE|CARTELLA [...] [--mode M] [--set Id=valore] [--frames F.csv] [--segments S.csv] [--json V.json]\n";
 }
 
 } // namespace
@@ -244,6 +247,8 @@ int main(int argc, char* argv[])
         return listLayouts();
     if (cmd == "render")
         return render(args);
+    if (cmd == "analyze")
+        return analyzeCommand(args);
 
     usage();
     return 2;
