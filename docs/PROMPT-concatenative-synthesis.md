@@ -244,7 +244,7 @@ Scelte provvisorie di Claude, da tarare su `spat5.pan~` (§7.4):
 Da misurare in SKataRT (§7.4): guadagni per cassa in Stereo, 4.0 e 8 canali al variare di Pan, Width, Spread (tipo di panning di `spat5.pan~`, comportamento fuori dall'arco delle casse, unità di spread/omni), conferma di Pan × 180° e Width × 0.9°.
 
 ### 3.5 Milestone 7: interfaccia, scelte provvisorie (2026-12-21)
-Codice in `plugin/src/ui/` (LookAndFeel, controlli collegati all'APVTS, pannelli con le coordinate dell'artboard A) e `plugin/src/PluginEditor.*`. Prima parte (PR 6): finestra completa con vista Play e Speaker Setup; le viste Analyze ed Edit e il display Descriptor Analysis si collegano dopo l'unione delle PR di M2 e M5.
+Codice in `plugin/src/ui/` (LookAndFeel, controlli collegati all'APVTS, pannelli con le coordinate dell'artboard A) e `plugin/src/PluginEditor.*`. Prima parte (PR 7): finestra completa con vista Play e Speaker Setup. Seconda parte (PR 10): viste Analyze ed Edit, display Descriptor Analysis (§3.7).
 - **Finestra**: contenuto fisso a 1520 × 652 con trasformazione di scala; menu "%" nella barra per 100/125/150 % e angolo trascinabile fino a 150 %. Scala e tooltip salvati nello stato (`uiScale`, `uiTooltips`, non sono parametri).
 - **Font**: Inter 4.1 (SIL OFL) con le cifre tabulari applicate al font (`tnum` congelato, sottoinsieme latino), rinominato "Inter Tab", in `plugin/resources/fonts/`.
 - **Barra del device**: il pallino arancione è solo un indicatore (il bypass è quello dell'host). Le tre icone sono: scala, aiuto (tooltip con i testi d'aiuto, corretti come in §8.1) e menu con "Reset all parameters" (lo Speaker Setup resta com'è).
@@ -255,7 +255,17 @@ Codice in `plugin/src/ui/` (LookAndFeel, controlli collegati all'APVTS, pannelli
 - **Vista Play**: posizione = colonna riportata fra minimo e massimo (inversa di `scale -1. 1. min max`); raggio del cerchio = Radius × 0.04 × deviazione standard di ciascun asse; Size da 2.5 a 14 px; Color con una scala blu → viola → verde → rosso presa dalla bozza (la colormap di `mubu.view` va confrontata in M8). Il trascinamento muove `NavigationX/Y` solo in XY Control; un anello bianco segna l'ultimo grano suonato.
 - **Uscita**: Distance, Scatter e Uniform/Gauss (non disegnati nelle bozze) stanno fra VarRate e i meter, con la stessa cella dei knob di Output; Pan, Width, Spread e VarRate restano equidistanti. Il menu Speakers usa nomi brevi (Stereo, 4.0, 8.0 C, 8.0 L/R, 8.0 circ., 7.0+Cb).
 - **Meter**: per canale dal panner; per voce (due barre L/R accanto al nome) dal picco dei grani di ciascuna voce; ingresso secondo L/R/LR. Scala −60…0 dB, caduta 20 dB/s.
-- **Senza controllo** (come in SKataRT, o in attesa della PR successiva): `LiveDownsampling`, `ScatterSeed`, `ScatterSeedFixed`, parametri delle viste Analyze ed Edit.
+- **Senza controllo** (come in SKataRT): `LiveDownsampling`, `ScatterSeed`, `ScatterSeedFixed`.
+
+### 3.7 Milestone 7, parte 2: viste Analyze ed Edit (2026-12-21)
+- **Analyze**: Sample, Folder e drag & drop importano nella voce selezionata (`AnalyzeImportSampleMode` Add/Replace) e la segmentano e analizzano subito con i parametri correnti ("Load & segment samples"). **Analyze** segmenta e analizza **tutto il corpus**, come dice il tooltip di SKataRT (`ChopAnalyze`: "all sounds in the corpus"). Read/Write usano il JSON della voce (§3.2).
+- Layout: parametri di SKataRT nella colonna sinistra del riquadro, estensioni §3.2 (finestra di rilevamento, rifinitura, pre-roll, finestra/hop/FFT, statistica dei grani) nella colonna destra sotto "Extensions". R di Chop/Gate/Onset riporta ai default solo i parametri di SKataRT.
+- `ChopQuantize`: cambiandolo, `ChopSegmentDuration` diventa la durata della nota al tempo dell'host (1/1 = 4 movimenti), come letto nella patch (§3.2).
+- `OnsetPreset`: il menu c'è ma non cambia i parametri, perché il preset di SKataRT è vuoto e i valori vanno misurati (resta aperto, §8).
+- **Edit**: la tabella mostra i grani della voce selezionata (ID = voce-indice). La selezione carica `EditBeg/End/Gain/Transp/Active`; **Store** li scrive nel grano (`Corpus::editUnit`): i confini sono limitati al file (almeno un campione) e, se cambiano, i descrittori del grano si ricalcolano. **Snap** (`EditSnapToZero`) sposta i confini al passaggio per lo zero più vicino entro 5 ms, al momento dello Store (scelta provvisoria: finestra di ricerca da confrontare con SKataRT).
+- **Ascolto** (Play, Auto, Loop, Monitor): `synth::MonitorPlayer` suona la regione Begin…End con Gain e Transp della selezione più `EditMonitorGain`, sulle uscite 1-2 dopo il panner (fuori dalla spazializzazione), con rampe di 2 ms; Loop e Monitor valgono subito. `EditPlay` si spegne da solo a fine grano. L'ascolto parte dall'editor: senza editor aperto `EditPlay` non suona.
+- **Select › Last grain** seleziona l'ultimo grano suonato dal motore e passa alla sua voce.
+- **Live**: display Descriptor Analysis con nota (da Pitch), Periodicity, Loudness e Brightness, barre Pitch 50 Hz–2 kHz log, Loudness −60…0 dB, Brightness 0–8 kHz; meter Out dell'envelope follower −60…0 dB; R della calibrazione attivo.
 
 ### 3.6 Range degli assi X e Y (richiesta di Davide, 2026-12-21)
 Funzione in più rispetto a SKataRT, chiesta da Davide per togliere a mano gli outlier.
