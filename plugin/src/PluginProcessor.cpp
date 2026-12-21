@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 
 #include "ParameterLayout.h"
+#include "PluginEditor.h"
 #include "cs/DspUtils.h"
 #include "cs/Parameters.h"
 #include "cs/Version.h"
@@ -120,6 +121,16 @@ void ConcatSynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 
     synth::HostTime host;
     readHostTime(host);
+    hostBpm.store(host.bpm, std::memory_order_relaxed);
+    for (int ch = 0; ch < juce::jmin(numIn, 2); ++ch)
+    {
+        const float pk = buffer.getMagnitude(ch, 0, numSamples);
+        auto& m = inputPeak[size_t(ch)];
+        float prev = m.load(std::memory_order_relaxed);
+        while (pk > prev && !m.compare_exchange_weak(prev, pk, std::memory_order_relaxed))
+        {
+        }
+    }
     auto* corpus = corpusExchange.acquire();
     const double samplesPerBeat = getSampleRate() * 60.0 / juce::jmax(1.0, host.bpm);
 
@@ -148,14 +159,43 @@ void ConcatSynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         engine.process(corpus, synthParams, host, n);
         spatializer.endBlock();
     }
+
+    // Ultimo grano suonato (non silenziato) per la vista Play.
+    const auto numEvents = engine.numEvents();
+    for (auto i = numEvents - 1; i >= juce::jmax(lastEventSeen, numEvents - synth::GrainEngine::kEventLog); --i)
+        if (!engine.event(i).muted)
+        {
+            lastPlayedUnit.store(engine.event(i).unit, std::memory_order_relaxed);
+            break;
+        }
+    lastEventSeen = numEvents;
+}
+
+void ConcatSynthProcessor::setSynthCorpus(std::unique_ptr<synth::PreparedCorpus> corpus)
+{
+    displayCorpus = corpus != nullptr ? std::make_shared<const CorpusDisplay>(CorpusDisplay::from(corpus->corpus)) : nullptr;
+    lastPlayedUnit.store(-1, std::memory_order_relaxed);
+    corpusExchange.publish(std::move(corpus));
+}
+
+void ConcatSynthProcessor::clearCorpus()
+{
+    // Sound Corpus › Clear: svuota il motore e i dati delle voci nello stato (file, segmenti, descrittori).
+    setSynthCorpus(nullptr);
+    auto node = getCorpusState();
+    for (int v = 0; v < node.getNumChildren(); ++v)
+    {
+        auto voice = node.getChild(v);
+        voice.removeAllChildren(nullptr);
+        for (int p = voice.getNumProperties(); --p >= 0;)
+            if (voice.getPropertyName(p) != juce::Identifier("index"))
+                voice.removeProperty(voice.getPropertyName(p), nullptr);
+    }
 }
 
 juce::AudioProcessorEditor* ConcatSynthProcessor::createEditor()
 {
-    // Interfaccia provvisoria: quella completa (artboard A) arriva nella Milestone 7.
-    auto* editor = new juce::GenericAudioProcessorEditor(*this);
-    editor->setSize(720, 640);
-    return editor;
+    return new ui::PluginEditor(*this);
 }
 
 void ConcatSynthProcessor::getStateInformation(juce::MemoryBlock& destData)
