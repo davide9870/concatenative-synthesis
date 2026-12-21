@@ -34,7 +34,7 @@ Per Xcode: `cmake -S . -B build-xcode -G Xcode`.
 1. Reaper → Settings → Plug-ins → VST: controlla che `~/Library/Audio/Plug-Ins/VST3` sia nei percorsi, poi **Re-scan**.
 2. Su una traccia: FX → cerca "Concatenative Synthesis" (categoria Fx).
 3. Verifiche della Milestone 1:
-   - l'editor generico mostra tutti i parametri (144);
+   - l'editor generico mostra tutti i parametri (154);
    - con **Direct** acceso e **Direct Gain** a 0 dB l'audio della traccia passa invariato, spento è silenzio;
    - automazione: i parametri compaiono nell'elenco dell'automazione (tranne Speaker Layout e Scatter Seed);
    - salva il progetto, chiudi e riapri: i valori cambiati restano.

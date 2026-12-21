@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace cs::analysis
 {
 
-UnitDescriptors segmentDescriptors(const FrameMatrix& fm, const Segment& seg, int voice, int unitId)
+UnitDescriptors segmentDescriptors(const FrameMatrix& fm, const Segment& seg, int voice, int unitId,
+                                   const AnalysisSettings& settings)
 {
     UnitDescriptors u {};
     u[kUnitDuration] = float(seg.durationMs());
@@ -19,12 +21,76 @@ UnitDescriptors segmentDescriptors(const FrameMatrix& fm, const Segment& seg, in
         return u;
 
     const double hopMs = 1000.0 * fm.hopSize / fm.sampleRate;
-    int first = std::clamp(int(std::ceil(seg.startMs / hopMs - 1e-9)), 0, n);
-    int last = std::clamp(int(std::ceil(seg.endMs / hopMs - 1e-9)), 0, n); // escluso
+    const double off = fm.offsetMs();
+    int first = std::clamp(int(std::ceil((seg.startMs - off) / hopMs - 1e-9)), 0, n);
+    int last = std::clamp(int(std::ceil((seg.endMs - off) / hopMs - 1e-9)), 0, n); // escluso
     if (last <= first)
     {
-        first = std::clamp(int(std::floor(seg.startMs / hopMs + 1e-9)), 0, n - 1);
+        first = std::clamp(int(std::floor((seg.startMs - off) / hopMs + 1e-9)), 0, n - 1);
         last = first + 1;
+    }
+
+    if (settings.robustStats)
+    {
+        // Frame tenuti: Loudness entro robustDropDb dal massimo del segmento.
+        double maxL = -1e9;
+        for (int f = first; f < last; ++f)
+            maxL = std::max(maxL, double(fm.at(f, kFrameLoudness)));
+        std::vector<int> kept;
+        for (int f = first; f < last; ++f)
+            if (fm.at(f, kFrameLoudness) >= maxL - settings.robustDropDb)
+                kept.push_back(f);
+        if (kept.empty())
+            kept.push_back(first);
+
+        auto median = [](std::vector<double> v) {
+            std::sort(v.begin(), v.end());
+            const size_t m = v.size() / 2;
+            return v.size() % 2 ? v[m] : 0.5 * (v[m - 1] + v[m]);
+        };
+        double energyAll = 0.0;
+        for (int f = first; f < last; ++f)
+            energyAll += fm.at(f, kFrameEnergy);
+        energyAll /= double(last - first);
+
+        // Pitch: mediana dei frame periodici fra quelli tenuti (altrimenti di tutti i tenuti).
+        std::vector<double> voiced, any;
+        for (int f : kept)
+        {
+            any.push_back(fm.at(f, kFrameFrequency));
+            if (fm.at(f, kFramePeriodicity) >= settings.yinThreshold)
+                voiced.push_back(fm.at(f, kFrameFrequency));
+        }
+        const double freq = median(voiced.empty() ? any : voiced);
+
+        // Medie pesate con l'energia dei frame tenuti.
+        double wSum = 0.0;
+        std::array<double, kNumFrameCols> wAcc {};
+        double perAcc = 0.0;
+        for (int f : kept)
+        {
+            const double w = std::max(1e-30, double(fm.at(f, kFrameEnergy)));
+            wSum += w;
+            for (int c = 0; c < kNumFrameCols; ++c)
+                wAcc[size_t(c)] += w * fm.at(f, c);
+            perAcc += fm.at(f, kFramePeriodicity);
+        }
+        auto wmean = [&](int c) { return float(wAcc[size_t(c)] / wSum); };
+
+        u[kUnitPitch] = float(freq);
+        u[kUnitNoteNumber] = freq > 0.0 ? float(69.0 + 12.0 * std::log2(freq / 440.0)) : 0.0f;
+        u[kUnitPeriodicity] = float(perAcc / double(kept.size()));
+        u[kUnitEnergy] = float(energyAll);
+        u[kUnitLoudness] = float(energyAll > 0.0 ? std::max(settings.loudnessFloorDb, 10.0 * std::log10(energyAll))
+                                                 : settings.loudnessFloorDb);
+        u[kUnitBrightness] = wmean(kFrameCentroid);
+        u[kUnitSpread] = wmean(kFrameSpread);
+        u[kUnitAC1] = wmean(kFrameAC1);
+        u[kUnitSpectralFlatness] = wmean(kFrameSpectralFlatness);
+        u[kUnitHighFrequencyEnergy] = wmean(kFrameHighFreqEnergy);
+        u[kUnitMidFrequencyEnergy] = wmean(kFrameMidFreqEnergy);
+        u[kUnitHighFrequencyContent] = wmean(kFrameHighFreqContent);
+        return u;
     }
 
     std::array<double, kNumFrameCols> acc {};

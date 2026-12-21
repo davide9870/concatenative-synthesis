@@ -33,6 +33,10 @@ struct GateParams
     double minDurationMs = 0.0;    // GateDurationThreshold
     double minIntervalMs = 50.0;   // GateMinimumOnsetInterval
     double maxDurationMs = 0.0;    // GateMaximumSegmentDuration (0 = nessun limite)
+
+    // Estensioni (come per Onset, §3.2): finestra di rilevamento corta e affinamento dell'istante.
+    int detectionWindow = 512;     // 0 = frame dell'analisi (SKataRT)
+    bool refine = true;
 };
 
 enum class OdfMode
@@ -52,6 +56,16 @@ struct OnsetParams
     double maxDurationMs = 10000.0;// OnsetMaximumSegmentDuration (0 = nessun limite)
     bool startIsOnset = true;      // OnsetMarkStartOfBuffer
     OdfMode odfMode = OdfMode::Mean; // OnsetDetectionCalculationMode
+
+    // Estensioni rispetto a SKataRT (§3.2), spente di default.
+    // detectionWindow: 0 = si rilevano gli onset sui frame dell'analisi (SKataRT); altrimenti si
+    // calcola una Loudness separata su una finestra corta (hop = finestra / 8), così l'anticipo
+    // dell'istante scende da ~una finestra di analisi a ~una finestra corta.
+    int detectionWindow = 512;
+    // refine: dopo il rilevamento l'istante si affina dentro la finestra con l'inviluppo
+    // d'energia nel dominio del tempo (primo istante in cui supera il livello precedente di
+    // thresholdDb).
+    bool refine = true;
 };
 
 struct SegmentationSettings
@@ -60,6 +74,9 @@ struct SegmentationSettings
     ChopParams chop;
     GateParams gate;
     OnsetParams onset;
+    // Anticipo (ms) sottratto all'istante affinato di Gate e Onset, così l'attacco del grano
+    // non viene tagliato. Vale solo con l'affinamento attivo.
+    double preRollMs = 3.0;
 
     // Impostazioni dell'analisi associate alla modalità: None usa hop 1024 (file intero).
     AnalysisSettings analysisSettings(AnalysisSettings base = {}) const;
@@ -76,9 +93,19 @@ struct Segment
     double durationMs() const noexcept { return endMs - startMs; }
 };
 
+// Segnale del file, per le opzioni di Onset che lo richiedono (finestra di rilevamento corta,
+// affinamento dell'istante). Senza contesto si usano solo i frame.
+struct SignalContext
+{
+    const std::vector<float>* mono = nullptr;
+    double sampleRate = 0.0;
+    bool frameTimeAtCentre = false;
+    double loudnessFloorDb = -120.0;
+};
+
 // Segmenta un file di durata fileDurationMs a partire dai suoi frame.
 std::vector<Segment> segmentFile(const SegmentationSettings& settings, const FrameMatrix& frames,
-                                 double fileDurationMs);
+                                 double fileDurationMs, const SignalContext* signal = nullptr);
 
 // Mediana di valori (copia locale).
 double median(std::vector<double> values);

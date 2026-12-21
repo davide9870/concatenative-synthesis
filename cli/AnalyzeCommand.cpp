@@ -30,7 +30,19 @@ void analyzeUsage()
            "  --frames OUT.csv     descrittori per frame\n"
            "  --segments OUT.csv   descrittori per segmento (colonne SKataRT, poi tutte)\n"
            "  --json OUT.json      JSON della voce (formato AnalyzeVoiceReadWrite)\n"
-           "  --downsampling N     downsampling di YIN nel corpus (1, 2, 4, 8; default 4)\n";
+           "Impostazioni di analisi (default: quelle di SKataRT, §2.3):\n"
+           "  --set AnalyzeWinSize=1024  (anche AnalyzeHopSize, AnalyzeHopSizeNone, AnalyzeFftSize)\n"
+           "  --win N              finestra in campioni (default 2048)\n"
+           "  --hop N              hop in campioni (default 128)\n"
+           "  --hop-none N         hop con la modalità None (default 1024)\n"
+           "  --fft N              dimensione della FFT, potenza di 2 >= finestra (default: finestra)\n"
+           "  --frame-time start|centre   istante del frame (default start, provvisorio fino alla taratura)\n"
+           "  --minfreq HZ         frequenza minima di YIN (0 = limite dato dalla finestra)\n"
+           "  --downsampling N     downsampling di YIN (1, 2, 4, 8; default 4)\n"
+           "  --yin-threshold X    soglia di periodicità di YIN (default 0.68)\n"
+           "  --mfe LOW HIGH       banda di MidFrequencyEnergy in Hz (default 50 1000)\n"
+           "  --hfe LOW HIGH       banda di HighFrequencyEnergy in Hz (default 5000 10000)\n"
+           "  --flatness LOW HIGH  bin della SpectralFlatness (default 35 200)\n";
 }
 
 std::string fmt(double v)
@@ -42,12 +54,16 @@ std::string fmt(double v)
 
 } // namespace
 
+int analyzeCommand(const juce::StringArray& args); // dichiarata anche in main.cpp
+
 int analyzeCommand(const juce::StringArray& args)
 {
     juce::Array<juce::File> inputs;
     juce::String framesPath, segmentsPath, jsonPath, readPath, mode;
     double sr = 0.0;
-    int voice = 0, downsampling = 4;
+    int voice = 0;
+    cs::analysis::AnalysisSettings base;
+    bool winSet = false, hopSet = false, hopNoneSet = false, fftSet = false;
     std::map<std::string, std::string> sets;
 
     const auto cwd = juce::File::getCurrentWorkingDirectory();
@@ -69,7 +85,17 @@ int analyzeCommand(const juce::StringArray& args)
         else if (a == "--segments") segmentsPath = next();
         else if (a == "--json") jsonPath = next();
         else if (a == "--read") readPath = next();
-        else if (a == "--downsampling") downsampling = juce::jmax(1, next().getIntValue());
+        else if (a == "--downsampling") base.yinDownsampling = juce::jmax(1, next().getIntValue());
+        else if (a == "--win") { base.winSize = juce::jmax(16, next().getIntValue()); winSet = true; }
+        else if (a == "--hop") { base.hopSize = juce::jmax(1, next().getIntValue()); hopSet = true; }
+        else if (a == "--hop-none") { base.hopSizeNone = juce::jmax(1, next().getIntValue()); hopNoneSet = true; }
+        else if (a == "--fft") { base.fftSize = juce::jmax(0, next().getIntValue()); fftSet = true; }
+        else if (a == "--frame-time") base.frameTimeAtCentre = next().startsWithIgnoreCase("c");
+        else if (a == "--minfreq") base.minFreq = next().getDoubleValue();
+        else if (a == "--yin-threshold") base.yinThreshold = next().getDoubleValue();
+        else if (a == "--mfe") { base.midBandLowHz = next().getDoubleValue(); base.midBandHighHz = next().getDoubleValue(); }
+        else if (a == "--hfe") { base.highBandLowHz = next().getDoubleValue(); base.highBandHighHz = next().getDoubleValue(); }
+        else if (a == "--flatness") { base.flatnessLowBin = next().getIntValue(); base.flatnessHighBin = next().getIntValue(); }
         else
         {
             std::cerr << "Opzione sconosciuta: " << a << '\n';
@@ -103,6 +129,15 @@ int analyzeCommand(const juce::StringArray& args)
         return juce::String(it->second).getFloatValue();
     };
     const auto seg = cs::analysis::SegmentationSettings::fromParams(get);
+    {
+        // Finestra, hop e FFT: dai parametri (--set), poi le opzioni dirette hanno la precedenza.
+        auto fromSet = cs::analysis::AnalysisSettings::fromParams(get);
+        if (!winSet) base.winSize = fromSet.winSize;
+        if (!hopSet) base.hopSize = fromSet.hopSize;
+        if (!hopNoneSet) base.hopSizeNone = fromSet.hopSizeNone;
+        if (!fftSet) base.fftSize = fromSet.fftSize;
+        base.robustStats = fromSet.robustStats;
+    }
 
     // File d'ingresso (le cartelle si espandono come AnalyzeLoadFolder).
     juce::Array<juce::File> files;
@@ -154,8 +189,7 @@ int analyzeCommand(const juce::StringArray& args)
     }
     corpus.importFiles(voice, std::move(loaded), cs::ImportMode::Replace);
 
-    cs::analysis::AnalysisSettings base;
-    base.yinDownsampling = downsampling;
+    corpus.voice(voice).analysis = base;
 
     if (readPath.isNotEmpty())
     {
@@ -176,7 +210,7 @@ int analyzeCommand(const juce::StringArray& args)
 
     if (framesPath.isNotEmpty())
     {
-        const auto as = v.segmentation.analysisSettings(base);
+        const auto as = v.segmentation.analysisSettings(v.analysis);
         std::ostringstream os;
         os << "file,frame,timeMs";
         for (const auto& n : cs::analysis::frameColumnNames())

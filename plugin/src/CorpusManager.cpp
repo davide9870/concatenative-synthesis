@@ -133,18 +133,20 @@ void CorpusManager::importFolder(int voice, const juce::File& folder, ImportMode
     importFiles(voice, audioFilesInFolder(folder), mode);
 }
 
-void CorpusManager::analyzeVoice(int voice, const analysis::SegmentationSettings& settings)
+void CorpusManager::analyzeVoice(int voice, const analysis::SegmentationSettings& settings,
+                                 const analysis::AnalysisSettings& analysis)
 {
-    enqueue([this, voice, settings](Corpus& c) { return c.analyzeVoice(voice, settings, {}, &progress); });
+    enqueue([this, voice, settings, analysis](Corpus& c) { return c.analyzeVoice(voice, settings, analysis, &progress); });
 }
 
-void CorpusManager::analyzeAll(const analysis::SegmentationSettings& settings)
+void CorpusManager::analyzeAll(const analysis::SegmentationSettings& settings,
+                               const analysis::AnalysisSettings& analysis)
 {
     for (int v = 0; v < kNumVoices; ++v)
-        enqueue([this, v, settings](Corpus& c) {
+        enqueue([this, v, settings, analysis](Corpus& c) {
             if (c.voice(v).files.empty())
                 return false;
-            return c.analyzeVoice(v, settings, {}, &progress);
+            return c.analyzeVoice(v, settings, analysis, &progress);
         });
 }
 

@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <functional>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,12 @@ const std::array<std::string, kNumFrameCols>& frameColumnNames();
 struct AnalysisSettings
 {
     int winSize = 2048;          // @descr.winsize
-    int hopSize = 128;           // @descr.hopsize (1024 per la modalità None)
+    int hopSize = 128;           // @descr.hopsize
+    int hopSizeNone = 1024;      // hop con la segmentazione None (file intero)
+    int fftSize = 0;             // 0 = prima potenza di 2 >= winSize; altrimenti potenza di 2 >= winSize
+    // Istante assegnato al frame: false = inizio della finestra (convenzione provvisoria),
+    // true = centro. Da decidere con la taratura (M3): non cambiare prima.
+    bool frameTimeAtCentre = false;
     double minFreq = 0.0;        // @descr.minfreq: 0 = limite dato dalla finestra
     // YIN. Nel corpus SKataRT non imposta downsampling né soglia: valgono i default di
     // pipo descr, sconosciuti. Valori provvisori, da misurare in M3.
@@ -48,6 +54,16 @@ struct AnalysisSettings
     double midBandLowHz = 50.0, midBandHighHz = 1000.0;
     double highBandLowHz = 5000.0, highBandHighHz = 10000.0;
     int flatnessLowBin = 35, flatnessHighBin = 200;
+
+    // Media per segmento (§3.2). false = media semplice di tutti i frame, come `chop.mean` di SKataRT.
+    // true (default, per decisione di Davide) = statistica robusta: esclude i frame sotto (massimo del segmento - robustDropDb), pitch dai
+    // soli frame periodici (mediana), medie spettrali pesate con l'energia, Loudness dall'energia media.
+    bool robustStats = true;
+    double robustDropDb = 30.0;
+
+    // Finestra, hop e FFT dai parametri del plugin (AnalyzeWinSize, AnalyzeHopSize,
+    // AnalyzeHopSizeNone, AnalyzeFftSize). get(id) restituisce l'indice della voce del menu.
+    static AnalysisSettings fromParams(const std::function<float(std::string_view)>& get);
 };
 
 // Matrice dei descrittori per frame, riga per riga.
@@ -56,12 +72,14 @@ struct FrameMatrix
     double sampleRate = 0.0;
     int hopSize = 0;
     int winSize = 0;
+    bool timeAtCentre = false;
     std::vector<float> data; // numFrames * kNumFrameCols
 
     int numFrames() const noexcept { return int(data.size() / kNumFrameCols); }
     float at(int frame, int col) const noexcept { return data[size_t(frame) * kNumFrameCols + size_t(col)]; }
     // Istante del frame: inizio della finestra (convenzione da verificare in M3).
-    double frameTimeMs(int frame) const noexcept { return 1000.0 * double(frame) * hopSize / sampleRate; }
+    double offsetMs() const noexcept { return timeAtCentre ? 1000.0 * 0.5 * winSize / sampleRate : 0.0; }
+    double frameTimeMs(int frame) const noexcept { return offsetMs() + 1000.0 * double(frame) * hopSize / sampleRate; }
 };
 
 // Analizzatore di un singolo frame. Riutilizza i buffer: dopo la costruzione non alloca.
@@ -94,6 +112,11 @@ using ProgressFn = std::function<void(double)>; // 0..1
 // i campioni oltre la fine valgono zero. Restituisce una matrice vuota se abort diventa true.
 FrameMatrix analyzeFrames(const std::vector<float>& mono, double sampleRate, const AnalysisSettings& settings,
                           const ProgressFn& progress = {}, const std::atomic<bool>* abort = nullptr);
+
+// Solo la colonna Loudness (le altre restano a zero), per finestre corte usate nel rilevamento
+// degli onset: costa una frazione dell'analisi completa.
+FrameMatrix analyzeLoudness(const std::vector<float>& mono, double sampleRate, int winSize, int hopSize,
+                            bool timeAtCentre, double floorDb = -120.0);
 
 // Mix mono (media dei canali), come ingresso dell'analisi.
 std::vector<float> mixToMono(const std::vector<std::vector<float>>& channels);

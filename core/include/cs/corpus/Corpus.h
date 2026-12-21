@@ -51,6 +51,7 @@ struct CorpusVoice
     std::vector<std::shared_ptr<const CorpusFile>> files;
     std::vector<CorpusUnit> units;       // ordinati per file e per tempo
     analysis::SegmentationSettings segmentation; // ultima analisi eseguita
+    analysis::AnalysisSettings analysis;         // finestra, hop, FFT, YIN... dell'ultima analisi
     bool analyzed = false;
 
     std::string name() const;            // dal primo file (come SKataRT)
@@ -92,7 +93,8 @@ public:
 
     // Ricalcola i descrittori di grani già segmentati (dopo Read di un JSON senza descrittori
     // o dopo una modifica in Edit). Non cambia i confini.
-    void reanalyzeUnits(int v, const analysis::AnalysisSettings& base = {});
+    // Usa le impostazioni di analisi della voce (CorpusVoice::analysis).
+    void reanalyzeUnits(int v);
 
     int numUnits() const;
     int numFiles() const;
