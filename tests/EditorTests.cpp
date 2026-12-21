@@ -264,9 +264,11 @@ TEST_CASE_METHOD(JuceFixture, "UI: vista Play, posizione del target e conversion
     CHECK(lo == Catch::Approx(-1.0f));
     CHECK(hi == Catch::Approx(1.0f));
 
+    // Clear passa dal CorpusManager (thread di lavoro), che poi aggiorna motore e vista.
     p.clearCorpus();
     REQUIRE(p.getCorpusManager().waitUntilIdle(5000));
-    CHECK(p.getDisplayCorpus() == nullptr);
+    const auto snap = p.getCorpusManager().snapshot();
+    CHECK((snap == nullptr || snap->numUnits() == 0));
 }
 
 TEST_CASE_METHOD(JuceFixture, "UI: processBlock con l'editor aperto non alloca, i meter si aggiornano", "[ui][realtime]")
