@@ -7,6 +7,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "CorpusDisplay.h"
 #include "cs/spatial/OutputParams.h"
 #include "cs/spatial/Spatializer.h"
 #include "cs/synth/GrainEngine.h"
@@ -84,12 +85,20 @@ public:
     static const juce::Identifier kLiveCalibrationId;
     // Thread dei messaggi: nuovo corpus per il motore dei grani (nullptr = vuoto).
     // La conversione dal corpus della Milestone 2 avviene prima, su un thread di lavoro.
-    void setSynthCorpus(std::unique_ptr<synth::PreparedCorpus> corpus) { corpusExchange.publish(std::move(corpus)); }
+    void setSynthCorpus(std::unique_ptr<synth::PreparedCorpus> corpus);
+    // Thread dei messaggi: copia del corpus per la vista Play (nullptr = vuoto) e comando Clear.
+    std::shared_ptr<const CorpusDisplay> getDisplayCorpus() const { return displayCorpus; }
+    void clearCorpus();
     // Seme del generatore casuale del motore (render ripetibili). Chiamare prima di prepareToPlay o a motore fermo.
     void setSynthSeed(std::uint64_t seed) noexcept { synthSeed = seed; }
     const synth::GrainEngine& getGrainEngine() const noexcept { return engine; }
     // Meter per canale e stato del panner (GUI della Milestone 7).
     spatial::Spatializer& getSpatializer() noexcept { return spatializer; }
+    // Per l'interfaccia (lettura dal thread dei messaggi): picco d'ingresso dall'ultima lettura,
+    // tempo dell'host (comandi Q) e ultimo grano suonato (vista Play, Select Last).
+    float takeInputPeak(int channel) noexcept { return inputPeak[size_t(channel & 1)].exchange(0.0f, std::memory_order_relaxed); }
+    double getHostBpm() const noexcept { return hostBpm.load(std::memory_order_relaxed); }
+    int getLastPlayedUnit() const noexcept { return lastPlayedUnit.load(std::memory_order_relaxed); }
 
     static const juce::Identifier kStateId;
     static const juce::Identifier kCorpusId;
@@ -146,6 +155,13 @@ private:
     std::vector<std::atomic<float>*> outputParamPtrs;
     std::vector<float> outputValues;
     spatial::OutputParams outputParams;
+
+    // Interfaccia (Milestone 7)
+    std::shared_ptr<const CorpusDisplay> displayCorpus;
+    std::array<std::atomic<float>, 2> inputPeak {};
+    std::atomic<double> hostBpm { 120.0 };
+    std::atomic<int> lastPlayedUnit { -1 };
+    std::int64_t lastEventSeen = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ConcatSynthProcessor)
 };

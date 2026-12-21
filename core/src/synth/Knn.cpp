@@ -56,8 +56,13 @@ float KnnIndex::axisToValue(int column, float pos) const noexcept
     return min_[c] + (pos + 1.0f) * 0.5f * (max_[c] - min_[c]);
 }
 
+float KnnIndex::fractionToValue(int column, float fraction) const noexcept
+{
+    return axisToValue(column, fraction * 2.0f - 1.0f);
+}
+
 int KnnIndex::query(const GrainCorpus& corpus, const float* target, const float* weights, float radius, int k,
-                    int* out, float* outDist) noexcept
+                    int* out, float* outDist, const float* lower, const float* upper) noexcept
 {
     if (numUnits_ == 0 || corpus.numUnits() != numUnits_)
         return 0;
@@ -71,6 +76,17 @@ int KnnIndex::query(const GrainCorpus& corpus, const float* target, const float*
     {
         if (!corpus.units[static_cast<std::size_t>(u)].active)
             continue;
+        if (lower != nullptr && upper != nullptr)
+        {
+            bool outside = false;
+            for (int c = 0; c < numDescr_ && !outside; ++c)
+            {
+                const float v = corpus.value(u, c);
+                outside = v < lower[c] || v > upper[c];
+            }
+            if (outside)
+                continue;
+        }
         float d2 = 0.0f;
         for (int c = 0; c < numDescr_; ++c)
         {

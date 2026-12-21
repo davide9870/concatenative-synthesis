@@ -126,6 +126,33 @@ void Spatializer::mixGrain(int slot, int voice, const float* left, const float* 
     computeGains(voice, slot, float(from) / float(numSamples_), g0);
     computeGains(voice, slot, float(to) / float(numSamples_), g1);
     mixSources(g0, g1, left, right, from, to, grainGain_);
+    if (voice >= 0 && voice < 8)
+    {
+        float pl = 0.0f, pr = 0.0f;
+        for (int i = from; i < to; ++i)
+        {
+            const float k = grainGain_ != nullptr ? grainGain_[i] : 1.0f;
+            pl = std::max(pl, std::abs(left[i] * k));
+            pr = std::max(pr, std::abs(right[i] * k));
+        }
+        notePeak(voicePeaks_[static_cast<std::size_t>(voice * 2)], pl);
+        notePeak(voicePeaks_[static_cast<std::size_t>(voice * 2 + 1)], pr);
+    }
+}
+
+void Spatializer::notePeak(std::atomic<float>& m, float pk) noexcept
+{
+    float prev = m.load(std::memory_order_relaxed);
+    while (pk > prev && !m.compare_exchange_weak(prev, pk, std::memory_order_relaxed))
+    {
+    }
+}
+
+float Spatializer::takeVoicePeak(int voice, int side) noexcept
+{
+    if (voice < 0 || voice >= 8)
+        return 0.0f;
+    return voicePeaks_[static_cast<std::size_t>(voice * 2 + (side & 1))].exchange(0.0f, std::memory_order_relaxed);
 }
 
 void Spatializer::drawScatter(ScatterOffset& o) noexcept
@@ -266,11 +293,7 @@ void Spatializer::endBlock() noexcept
         const float* o = out_[c];
         for (int i = 0; i < numSamples_; ++i)
             pk = std::max(pk, std::abs(o[i]));
-        auto& m = peaks_[static_cast<std::size_t>(c)];
-        float prev = m.load(std::memory_order_relaxed);
-        while (pk > prev && !m.compare_exchange_weak(prev, pk, std::memory_order_relaxed))
-        {
-        }
+        notePeak(peaks_[static_cast<std::size_t>(c)], pk);
     }
 }
 

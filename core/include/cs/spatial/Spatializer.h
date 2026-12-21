@@ -62,6 +62,8 @@ public:
 
     // Meter (GUI, Milestone 7): picco per canale dall'ultima lettura; la lettura azzera.
     float takePeak(int channel) noexcept;
+    // Meter delle voci del corpus (colonna Voices): picco delle sorgenti L/R dei grani di una voce.
+    float takeVoicePeak(int voice, int side) noexcept;
 
     // Per i test e la vista Speaker Setup: guadagni delle due sorgenti di una voce (o di un grano) a una
     // frazione del blocco corrente. gl e gr hanno layoutChannels() elementi.
@@ -108,6 +110,8 @@ private:
     std::int64_t directRemaining_ = 0;
 
     std::array<std::atomic<float>, kMaxSpeakers> peaks_ {};
+    std::array<std::atomic<float>, 16> voicePeaks_ {}; // [voce * 2 + lato], 8 voci
+    void notePeak(std::atomic<float>& m, float pk) noexcept;
 };
 
 } // namespace cs::spatial

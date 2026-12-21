@@ -19,6 +19,7 @@ enum Idx
     kDurMode, kDur, kDurRel, kDurVar, kAtt, kRel, kAttCurve, kRelCurve, kShape,
     kFiltOn, kFiltType, kFiltFreq, kFiltFreqVar, kFiltQ, kFiltQVar, kFiltGain,
     kTransp, kTranspVar, kGain, kGainVar,
+    kXMin, kXMax, kYMin, kYMax,
     kVoiceBase // poi 4 × kNumVoices: Active, Solo, Gain, Transp
 };
 
@@ -28,6 +29,7 @@ const char* const kFixedIds[] = {
     "TriggerProbability", "ReverseProbability", "EnvDurationMode", "EnvDuration", "EnvDurationRelative",
     "EnvDurationVar", "EnvAttack", "EnvRelease", "EnvAttackCurve", "EnvReleaseCurve", "EnvShape", "FiltActive",
     "FiltType", "FiltFreq", "FiltFreqVar", "FiltQ", "FiltQVar", "FiltGain", "Transp", "TranspVar", "Gain", "GainVar",
+    "NavigationXRangeMin", "NavigationXRangeMax", "NavigationYRangeMin", "NavigationYRangeMax",
 };
 static_assert(sizeof(kFixedIds) / sizeof(kFixedIds[0]) == kVoiceBase);
 
@@ -124,6 +126,14 @@ void SynthParamReader::read(const float* v, SynthParams& p) const noexcept
     p.transpVarPercent = v[kTranspVar];
     p.gainDb = v[kGain];
     p.gainVarPercent = v[kGainVar];
+    {
+        const float x0 = std::clamp(v[kXMin] * 0.01f, 0.0f, 1.0f), x1 = std::clamp(v[kXMax] * 0.01f, 0.0f, 1.0f);
+        const float y0 = std::clamp(v[kYMin] * 0.01f, 0.0f, 1.0f), y1 = std::clamp(v[kYMax] * 0.01f, 0.0f, 1.0f);
+        p.xLo = std::min(x0, x1);
+        p.xHi = std::max(x0, x1);
+        p.yLo = std::min(y0, y1);
+        p.yHi = std::max(y0, y1);
+    }
 
     for (int i = 0; i < kNumVoices; ++i)
     {
