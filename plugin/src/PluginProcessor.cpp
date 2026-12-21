@@ -2,6 +2,7 @@
 
 #include "ParameterLayout.h"
 #include "PluginEditor.h"
+#include "cs/corpus/ToGrainCorpus.h"
 #include "cs/DspUtils.h"
 #include "cs/Parameters.h"
 #include "cs/Version.h"
@@ -48,6 +49,10 @@ ConcatSynthProcessor::ConcatSynthProcessor()
         synthParamPtrs.push_back(ptr);
     }
     synthValues.assign(synthParamPtrs.size(), 0.0f);
+    // Ogni nuova versione del corpus (thread di lavoro) diventa un corpus pronto per il motore dei grani.
+    corpusManager.onCorpusChanged = [this](std::shared_ptr<const Corpus> c) {
+        setSynthCorpus(c != nullptr ? synth::PreparedCorpus::make(toGrainCorpus(*c)) : nullptr);
+    };
     for (const auto& id : outputReader.ids())
     {
         auto* ptr = apvts.getRawParameterValue(id);
@@ -213,24 +218,21 @@ void ConcatSynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 
 void ConcatSynthProcessor::setSynthCorpus(std::unique_ptr<synth::PreparedCorpus> corpus)
 {
-    displayCorpus = corpus != nullptr ? std::make_shared<const CorpusDisplay>(CorpusDisplay::from(corpus->corpus)) : nullptr;
+    // Chiamata dal thread di lavoro del corpus (onCorpusChanged) o dai test: la copia per la vista è protetta
+    // da un lock che il thread audio non usa mai.
+    auto display = corpus != nullptr ? std::make_shared<const CorpusDisplay>(CorpusDisplay::from(corpus->corpus)) : nullptr;
+    {
+        const juce::SpinLock::ScopedLockType sl(displayLock);
+        displayCorpus = std::move(display);
+    }
     lastPlayedUnit.store(-1, std::memory_order_relaxed);
     corpusExchange.publish(std::move(corpus));
 }
 
 void ConcatSynthProcessor::clearCorpus()
 {
-    // Sound Corpus › Clear: svuota il motore e i dati delle voci nello stato (file, segmenti, descrittori).
-    setSynthCorpus(nullptr);
-    auto node = getCorpusState();
-    for (int v = 0; v < node.getNumChildren(); ++v)
-    {
-        auto voice = node.getChild(v);
-        voice.removeAllChildren(nullptr);
-        for (int p = voice.getNumProperties(); --p >= 0;)
-            if (voice.getPropertyName(p) != juce::Identifier("index"))
-                voice.removeProperty(voice.getPropertyName(p), nullptr);
-    }
+    // Sound Corpus › Clear: svuota tutte le voci; il motore e la vista si aggiornano da onCorpusChanged.
+    corpusManager.clearAll();
 }
 
 live::LiveAnalysisConfig ConcatSynthProcessor::currentLiveConfig() const

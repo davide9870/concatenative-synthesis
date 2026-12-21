@@ -87,7 +87,11 @@ public:
     // La conversione dal corpus della Milestone 2 avviene prima, su un thread di lavoro.
     void setSynthCorpus(std::unique_ptr<synth::PreparedCorpus> corpus);
     // Thread dei messaggi: copia del corpus per la vista Play (nullptr = vuoto) e comando Clear.
-    std::shared_ptr<const CorpusDisplay> getDisplayCorpus() const { return displayCorpus; }
+    std::shared_ptr<const CorpusDisplay> getDisplayCorpus() const
+    {
+        const juce::SpinLock::ScopedLockType sl(displayLock);
+        return displayCorpus;
+    }
     void clearCorpus();
     // Seme del generatore casuale del motore (render ripetibili). Chiamare prima di prepareToPlay o a motore fermo.
     void setSynthSeed(std::uint64_t seed) noexcept { synthSeed = seed; }
@@ -120,6 +124,8 @@ private:
     };
 
     juce::AudioProcessorValueTreeState apvts;
+    // Dichiarato prima di corpusManager: il thread di lavoro del corpus pubblica qui finché non si ferma.
+    synth::CorpusExchange corpusExchange;
     CorpusManager corpusManager;
 
     // Live Audio ed envelope follower
@@ -140,7 +146,6 @@ private:
     } lp;
     // Motore dei grani (Milestone 4)
     synth::GrainEngine engine;
-    synth::CorpusExchange corpusExchange;
     synth::SynthParamReader synthReader;
     std::vector<std::atomic<float>*> synthParamPtrs;
     std::vector<float> synthValues;
@@ -158,6 +163,7 @@ private:
 
     // Interfaccia (Milestone 7)
     std::shared_ptr<const CorpusDisplay> displayCorpus;
+    mutable juce::SpinLock displayLock;
     std::array<std::atomic<float>, 2> inputPeak {};
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<int> lastPlayedUnit { -1 };

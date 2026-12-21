@@ -340,3 +340,28 @@ TEST_CASE_METHOD(JuceFixture, "Stato del plugin: il corpus si salva e si ricaric
     CHECK(c->voice(2).segmentation.chop.sizeMs == 100.0);
     CHECK(c->voice(2).units[3].descr[analysis::kUnitPitch] == Approx(330.0).epsilon(0.01));
 }
+
+TEST_CASE_METHOD(JuceFixture, "Plugin: il corpus analizzato arriva al motore dei grani", "[corpus][plugin][synth]")
+{
+    writeWav(dir, "g", 440.0, 1.0, kSr);
+    ConcatSynthProcessor p;
+    p.prepareToPlay(kSr, 512);
+    auto& m = p.getCorpusManager();
+    m.importFolder(0, dir, ImportMode::Add);
+    m.analyzeVoice(0, chop(100.0));
+    REQUIRE(m.waitUntilIdle(30000));
+
+    auto* mode = p.getAPVTS().getParameter("TrigMode");
+    mode->setValueNotifyingHost(mode->convertTo0to1(2.0f)); // Beat
+    juce::AudioBuffer<float> buf(2, 512);
+    juce::MidiBuffer midi;
+    float peak = 0.0f;
+    for (int k = 0; k < 50; ++k)
+    {
+        buf.clear();
+        p.processBlock(buf, midi);
+        peak = juce::jmax(peak, buf.getMagnitude(0, 0, 512));
+    }
+    CHECK(p.getGrainEngine().numEvents() > 0);
+    CHECK(peak > 0.01f);
+}
