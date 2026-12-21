@@ -475,3 +475,35 @@ TEST_CASE("CorpusExchange: scambio senza lock, il vecchio corpus si libera fuori
     x.publish(makeCorpus(7)); // libera il corpus a (dismesso)
     CHECK(x.acquire()->corpus.numUnits() == 7);
 }
+
+TEST_CASE("Live Audio: il target dell'analisi sostituisce X/Y e ogni frame nuovo è un dato", "[synth][trigger][live]")
+{
+    Rig r;
+    r.p.trigMode = TrigMode::Fence;
+    r.run(1);
+    cs::live::LiveTarget lt;
+    lt.active = true;
+    lt.weights[cs::live::kSkatFrequency] = 1.0f; // Pitch del corpus (colonna 0)
+    lt.values[cs::live::kSkatFrequency] = 600.0f; // grano 6 (Pitch = 100·i), unità grezze
+    lt.sequence = 1;
+    r.engine.setLiveTarget(lt);
+    r.run(1); // passaggio a Live: solo nuova ricerca, nessun trigger
+    CHECK(r.engine.numEvents() == 0);
+    lt.sequence = 2;
+    r.engine.setLiveTarget(lt);
+    r.run(1);
+    REQUIRE(r.engine.numEvents() == 1);
+    CHECK(r.engine.event(0).unit == 6);
+
+    // Calibrato: target 0..1 riportato fra min e max (0…800)
+    lt.minmaxScaling = true;
+    lt.values[cs::live::kSkatFrequency] = 0.25f;
+    lt.sequence = 3;
+    r.engine.setLiveTarget(lt);
+    r.run(1);
+    REQUIRE(r.engine.numEvents() == 2);
+    CHECK(r.engine.event(1).unit == 2);
+
+    CHECK(GrainEngine::descriptorForSkatColumn(cs::live::kSkatCentroid) == 3);
+    CHECK(GrainEngine::descriptorForSkatColumn(cs::live::kSkatDuration) == 4);
+}

@@ -158,21 +158,45 @@ void GrainEngine::mixToStereo(float* left, float* right, int numSamples) const n
     }
 }
 
+int GrainEngine::descriptorForSkatColumn(int c) noexcept
+{
+    // Duration, FrequencyMean, EnergyMean, PeriodicityMean, AC1Mean, LoudnessMean, CentroidMean, SpreadMean
+    static constexpr int map[live::kNumSkatCols] = { 4, 0, 5, 1, 6, 2, 3, 7 };
+    return (c >= 0 && c < live::kNumSkatCols) ? map[c] : -1;
+}
+
 void GrainEngine::select(const SynthParams& p, bool userInput) noexcept
 {
     auto& pc = *corpus_;
     const int nd = std::min<int>(pc.corpus.numDescr, static_cast<int>(target_.size()));
     std::fill(weights_.begin(), weights_.end(), 0.0f);
-    // XY Control: pesi 1 sulle due colonne degli assi, target = posizione riportata fra min e max (p Weights, p Position).
-    if (p.descrX >= 0 && p.descrX < nd)
+    if (live_.active)
     {
-        weights_[static_cast<std::size_t>(p.descrX)] = 1.0f;
-        target_[static_cast<std::size_t>(p.descrX)] = pc.knn.axisToValue(p.descrX, p.x);
+        // Live Audio: pesi e target dall'analisi; "scaling minmax" = target 0..1 riportato fra min e max della colonna.
+        for (int c = 0; c < live::kNumSkatCols; ++c)
+        {
+            const int d = descriptorForSkatColumn(c);
+            if (d < 0 || d >= nd)
+                continue;
+            const auto di = static_cast<std::size_t>(d);
+            const auto ci = static_cast<std::size_t>(c);
+            weights_[di] = live_.weights[ci];
+            target_[di] = live_.minmaxScaling ? pc.knn.axisToValue(d, live_.values[ci] * 2.0f - 1.0f) : live_.values[ci];
+        }
     }
-    if (p.descrY >= 0 && p.descrY < nd)
+    else
     {
-        weights_[static_cast<std::size_t>(p.descrY)] = 1.0f;
-        target_[static_cast<std::size_t>(p.descrY)] = pc.knn.axisToValue(p.descrY, p.y);
+        // XY Control: pesi 1 sulle due colonne degli assi, target = posizione riportata fra min e max (p Weights, p Position).
+        if (p.descrX >= 0 && p.descrX < nd)
+        {
+            weights_[static_cast<std::size_t>(p.descrX)] = 1.0f;
+            target_[static_cast<std::size_t>(p.descrX)] = pc.knn.axisToValue(p.descrX, p.x);
+        }
+        if (p.descrY >= 0 && p.descrY < nd)
+        {
+            weights_[static_cast<std::size_t>(p.descrY)] = 1.0f;
+            target_[static_cast<std::size_t>(p.descrY)] = pc.knn.axisToValue(p.descrY, p.y);
+        }
     }
 
     const int n = pc.knn.query(pc.corpus, target_.data(), weights_.data(), radiusPercentToSigma(p.radiusPercent),
@@ -373,9 +397,13 @@ void GrainEngine::process(PreparedCorpus* corpus, const SynthParams& p, const Ho
     }
 
     // Cambi dei parametri di selezione: nuova ricerca senza trigger (reselect).
-    const bool axesChanged = first_ || p.descrX != last_.descrX || p.descrY != last_.descrY;
+    const bool liveSwitched = live_.active != lastLiveActive_;
+    const bool axesChanged = first_ || liveSwitched || (!live_.active && (p.descrX != last_.descrX || p.descrY != last_.descrY));
     const bool knnChanged = p.radiusPercent != last_.radiusPercent || p.neighbors != last_.neighbors;
-    const bool moved = !first_ && (p.x != last_.x || p.y != last_.y);
+    const bool moved = !first_ && !liveSwitched
+                       && (live_.active ? live_.sequence != lastLiveSequence_ : (p.x != last_.x || p.y != last_.y));
+    lastLiveActive_ = live_.active;
+    lastLiveSequence_ = live_.sequence;
     if (axesChanged || knnChanged)
         select(p, false);
 

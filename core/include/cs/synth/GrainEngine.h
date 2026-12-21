@@ -9,6 +9,7 @@
 // Uscita: un bus stereo per ciascuna delle 8 voci del corpus (come gli 8 Skat.ConcatPan~ di SKataRT);
 // la spazializzazione (Pan, Width, Spread, VBAP) arriva nella Milestone 6.
 
+#include "cs/live/LiveTarget.h"
 #include "cs/synth/Biquad.h"
 #include "cs/synth/Envelope.h"
 #include "cs/synth/GrainCorpus.h"
@@ -119,6 +120,14 @@ public:
     void prepare(double sampleRate, int maxBlockSize); // alloca
     void setSeed(std::uint64_t seed) noexcept { rng_.setSeed(seed); }
 
+    // Thread audio: target dell'analisi live (Milestone 5), da chiamare prima di process().
+    // Con target.active il kNN usa questo target al posto di NavigationX/Y; ogni nuova sequence
+    // conta come "nuovo dato" per Bow, Fence, BeatMove e LoopMove.
+    void setLiveTarget(const live::LiveTarget& target) noexcept { live_ = target; }
+
+    // Colonna di GrainCorpus (ordine di cs::descriptorNames()) per una colonna del corpus SKataRT.
+    static int descriptorForSkatColumn(int skatColumn) noexcept;
+
     // Thread audio. corpus può essere nullptr (nessun suono).
     void process(PreparedCorpus* corpus, const SynthParams& p, const HostTime& host, int numSamples) noexcept;
 
@@ -167,6 +176,10 @@ private:
     Random rng_;
     PreparedCorpus* corpus_ = nullptr;
     std::vector<float> target_, weights_;
+
+    live::LiveTarget live_ {};
+    bool lastLiveActive_ = false;
+    std::uint32_t lastLiveSequence_ = 0;
 
     std::int64_t clock_ = 0;
     bool first_ = true;
