@@ -178,6 +178,8 @@ void ConcatSynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 
     // Live Audio ed envelope follower leggono l'ingresso prima che Direct lo riscriva.
     processLive(buffer, numSamples);
+    // In Live Audio il target del kNN viene dall'analisi dell'ingresso (inattivo in XY Control).
+    engine.setLiveTarget(getLiveTarget());
 
     // A pezzi di synthMaxBlock: ingresso copiato, uscita azzerata, poi Direct (nona voce) e grani nel panner.
     std::array<float*, spatial::kMaxSpeakers> out {};
@@ -201,6 +203,13 @@ void ConcatSynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 
         spatializer.beginBlock(outputParams, host.playing, out.data(), numOut, n);
         spatializer.mixDirect(inputCopy.getReadPointer(0), inputCopy.getReadPointer(1));
+        // Envelope follower sui grani del corpus, prima del panner (non su Direct). Oltre il blocco annunciato
+        // envGain è tutto all'ultimo valore, quindi basta l'inizio del buffer.
+        if (envFollowActive)
+        {
+            const int cap = int(envGain.size());
+            spatializer.setGrainGain(start + n <= cap ? envGain.data() + start : envGain.data());
+        }
         engine.process(corpus, synthParams, host, n);
         spatializer.endBlock();
     }
@@ -269,6 +278,7 @@ void ConcatSynthProcessor::processLive(const juce::AudioBuffer<float>& input, in
     ef.gateDb = lp.envGate->load(std::memory_order_relaxed);
     ef.attackMs = lp.envAttack->load(std::memory_order_relaxed);
     ef.releaseMs = lp.envRelease->load(std::memory_order_relaxed);
+    envFollowActive = ef.on;
 
     const float gainDb = lp.inputGain->load(std::memory_order_relaxed);
     const auto mode = live::InputMode(juce::jlimit(0, 2, int(lp.inputMode->load(std::memory_order_relaxed))));
