@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 
 #include "ParameterLayout.h"
+#include "cs/corpus/ToGrainCorpus.h"
 #include "cs/DspUtils.h"
 #include "cs/Parameters.h"
 #include "cs/Version.h"
@@ -29,6 +30,10 @@ ConcatSynthProcessor::ConcatSynthProcessor()
         synthParamPtrs.push_back(ptr);
     }
     synthValues.assign(synthParamPtrs.size(), 0.0f);
+    // Ogni nuova versione del corpus (thread di lavoro) diventa un corpus pronto per il motore dei grani.
+    corpusManager.onCorpusChanged = [this](std::shared_ptr<const Corpus> c) {
+        setSynthCorpus(c != nullptr ? synth::PreparedCorpus::make(toGrainCorpus(*c)) : nullptr);
+    };
     ensureCorpusNode();
 }
 

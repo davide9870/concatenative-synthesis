@@ -70,6 +70,8 @@ private:
     void renderGrains(juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
+    // Dichiarato prima di corpusManager: il thread di lavoro del corpus pubblica qui finché non si ferma.
+    synth::CorpusExchange corpusExchange;
     CorpusManager corpusManager;
 
     std::atomic<float>* directEnable = nullptr;
@@ -78,7 +80,6 @@ private:
 
     // Motore dei grani (Milestone 4)
     synth::GrainEngine engine;
-    synth::CorpusExchange corpusExchange;
     synth::SynthParamReader synthReader;
     std::vector<std::atomic<float>*> synthParamPtrs;
     std::vector<float> synthValues;
