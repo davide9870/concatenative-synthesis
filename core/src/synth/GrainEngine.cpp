@@ -117,6 +117,8 @@ void GrainEngine::prepare(double sampleRate, int maxBlockSize)
     sampleRate_ = sampleRate;
     maxBlock_ = std::max(1, maxBlockSize);
     buses_.assign(static_cast<std::size_t>(kNumVoices * 2), std::vector<float>(static_cast<std::size_t>(maxBlock_), 0.0f));
+    grainL_.assign(static_cast<std::size_t>(maxBlock_), 0.0f);
+    grainR_.assign(static_cast<std::size_t>(maxBlock_), 0.0f);
     target_.assign(64, 0.0f);
     weights_.assign(64, 0.0f);
     corpus_ = nullptr;
@@ -318,6 +320,8 @@ double GrainEngine::triggerGrain(const SynthParams& p, std::int64_t t, int unit,
                 slot = &pl;
     }
     slot->start(s);
+    if (sink_ != nullptr)
+        sink_->grainStarted(static_cast<int>(slot - players_.data()), v);
     return length;
 }
 
@@ -369,6 +373,21 @@ void GrainEngine::renderVoices(int from, int to) noexcept
 {
     if (to <= from)
         return;
+    if (sink_ != nullptr)
+    {
+        for (std::size_t k = 0; k < players_.size(); ++k)
+        {
+            auto& pl = players_[k];
+            if (!pl.active())
+                continue;
+            std::fill(grainL_.begin() + from, grainL_.begin() + to, 0.0f);
+            std::fill(grainR_.begin() + from, grainR_.begin() + to, 0.0f);
+            const int v = pl.voice();
+            pl.render(grainL_.data(), grainR_.data(), from, to);
+            sink_->mixGrain(static_cast<int>(k), v, grainL_.data(), grainR_.data(), from, to);
+        }
+        return;
+    }
     for (auto& pl : players_)
         if (pl.active())
         {

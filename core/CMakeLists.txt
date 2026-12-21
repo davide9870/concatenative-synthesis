@@ -26,3 +26,11 @@ target_sources(cs_core PRIVATE
     src/synth/SynthParams.cpp
     src/synth/GrainEngine.cpp
 )
+
+# Milestone 6: uscita multicanale (VBAP 2D con spread omni), variazioni a VarRate, Scatter, meter
+target_sources(cs_core PRIVATE
+    src/spatial/Vbap2D.cpp
+    src/spatial/OutputParams.cpp
+    src/spatial/PanModulator.cpp
+    src/spatial/Spatializer.cpp
+)

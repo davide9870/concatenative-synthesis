@@ -109,7 +109,7 @@ Parametri:
 - **Smooth** (`OutputSmooth`): leviga le variazioni di Pan, Width e Spread.
 - **Mode (`OutputMode`) è rimosso** (decisione): in SKataRT sceglieva l'ordine dei canali (Pairwise per coppie stereo, Circular in cerchio), ma ora posizioni e ordine dei canali vengono dalla variante di layout scelta nello Speaker Setup.
 - **Panning (decisione: VBAP 2D con spread omni)**, l'equivalente più vicino a `spat5.pan~`:
-  - ogni voce stereo genera due sorgenti, a Pan − Width/2 e Pan + Width/2;
+  - ogni voce stereo genera due sorgenti, a Pan − Width e Pan + Width (Width come semi-apertura; mappatura letta nella patch, §3.5);
   - ogni sorgente è panoramizzata con **VBAP 2D** fra le due casse adiacenti del layout, con guadagni a potenza costante;
   - **Spread** miscela una parte del segnale della sorgente in modo uniforme su tutte le casse (come `/source/i/spread/omni`), mantenendo costante la potenza totale; Spread = 0 è una sorgente puntiforme, Spread = 100 % è completamente omni;
   - in Stereo il VBAP si riduce a un pan a potenza costante fra le due casse a ±30°.
@@ -221,6 +221,27 @@ Scelte di Claude (provvisorie, da verificare in Max):
 - Il target live passa al motore dei grani con `GrainEngine::setLiveTarget` (thread M4); il guadagno dell'envelope follower con `applyEnvelopeFollower` sul bus del corpus (da collegare quando M4 e M6 sono uniti).
 
 Da verificare in Max: se `mubu.record` con `record 1` svuota il track; comportamento di Calibrate senza frame; arrotondamento di `mstosamps~` per `descr.winsize`; valore di Loudness nel silenzio di `pipo descr` (la calibrazione salvata nel device mostra −240 dB, il plugin usa −120 dB come nel corpus); scaling di `mubu.knn` in XY Control dopo l'uscita da Live Audio.
+
+### 3.5 Milestone 6: letture delle patch e scelte provvisorie (2026-12-21)
+Lette in `SKataRT.amxd` (OutputWindow, `poly~ Skat.PanningVoice 9`, `p Metro`, `p Quantize`, `Skat.ConcatPan~`, `M4L.cross1~`). Implementate così in `core/spatial`:
+- **Pan e Width (§8.3, dalla patch)**: azimut = Pan × 180° (±1 = dietro; il dial è "infinito", da +1 si passa a −1); le due sorgenti di ogni voce stanno a azimut − Width × 0.9° e azimut + Width × 0.9° (Width è la semi-apertura: default 90 → ±81°). Con 2 canali gli azimut sono limitati a ±90° (`p Clip`). Questo sostituisce "Pan ± Width/2" di §2.9. Resta da confermare con la misura §7.4.
+- **Variazioni a VarRate**: un solo metro per tutte le voci; a ogni tick il periodo successivo è VarRate × (1 + v/2) se v ≤ 0 e VarRate × (1 + v) se v > 0, con v = r · VarRateVar · segno (fra metà e il doppio). Ogni voce estrae: offset di Pan = r · PanVar · 180° · segno (fold ±360°), offset di Width = r · WidthVar · 90° solo positivo (fold 0…90°), offset di Spread = r · SpreadVar · segno (fold ±180, poi limitato a 0…100). r = `random 1000` × 0.001, segno = `decide`. Var = 0 azzera subito l'offset.
+- **Smooth**: l'offset raggiunge il nuovo valore con una rampa lunga quanto il periodo (`line` con tempo periodo × Smooth); senza Smooth salta.
+- **Q di VarRate**: valore ritmico più vicino fra 128n…1n al tempo dell'host (`PanModulator::quantizeVarRateMs`, comando UI della M7).
+- **Direct** passa per `spat5.pan~` come nona voce (18 ingressi = 8 voci stereo + Direct), con le stesse Pan/Width/Spread e variazioni proprie; guadagno con rampa di 50 ms.
+- **VoicePan** (Corpus Editor) è `M4L.cross1~` prima del panner: L × cos φ, R × sin φ, φ = (VoicePan + 1)/2 · 90°, cioè −3 dB per canale al centro. Nella patch l'intervallo è −50…50 (stile Live); il parametro −1…+1 vi corrisponde ×50.
+- **Layout di SKataRT** (`coll ---PairwiseSpeakers` / `---CircularSpeakers`): con 2 canali ±63° (Pairwise, default) o ±90° (Circular); 4 canali ±45°, ±135°; 8 canali ±22.5°… in ordine a coppie, oppure circolare da +22.5° in senso orario. Proposta in attesa di Davide: Stereo a ±63° e ottagono circolare da +22.5° come nell'originale (implementata in via provvisoria; la specifica diceva ±30° e −22.5°).
+- Ignorati perché specifici di Live: `p TrackMixer~` (volume e solo della traccia di Live) e Output Routing.
+
+Scelte provvisorie di Claude, da tarare su `spat5.pan~` (§7.4):
+- VBAP 2D a potenza costante; spread omni miscelato in potenza, g_i = sqrt((1 − s)·g_i² + s/N), con s = Spread / 100.
+- Arco fra casse adiacenti ≥ 180° (il retro dello Stereo): la sorgente va alla cassa più vicina. Con i default (casse ±63°, sorgenti ±81°) lo Stereo resta un passaggio pulito.
+- Ogni grano è panoramizzato da solo (serve a Scatter). I guadagni si aggiornano a ogni blocco interno (≤ dimensione del blocco dell'host) con interpolazione lineare; SKataRT aggiorna `spat5.pan~` ogni 30 ms (`speedlim 30`).
+- Scatter: lo spostamento del grano è estratto all'avvio e resta fisso; il punto centrale segue Pan (con le variazioni), così con Scatter 0 e Distance 100 % il grano segue la voce come in SKataRT. Distance e Scatter non toccano Direct. Seed fisso: il generatore riparte da Seed quando si attiva l'opzione, quando cambia Seed e a ogni avvio del trasporto.
+- Bus: il plugin dichiara 8 canali discreti in uscita; il layout scelto scrive i primi 2, 4 o 8 e lascia muti gli altri (VST3 non permette al plugin di cambiare da solo il numero di canali). Da verificare in Reaper.
+- Meter: picco per canale dall'ultima lettura della GUI.
+
+Da misurare in SKataRT (§7.4): guadagni per cassa in Stereo, 4.0 e 8 canali al variare di Pan, Width, Spread (tipo di panning di `spat5.pan~`, comportamento fuori dall'arco delle casse, unità di spread/omni), conferma di Pan × 180° e Width × 0.9°.
 
 ## 4. Interfaccia (seguire l'artboard A)
 

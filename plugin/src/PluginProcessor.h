@@ -7,6 +7,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "cs/spatial/OutputParams.h"
+#include "cs/spatial/Spatializer.h"
 #include "cs/synth/GrainEngine.h"
 #include "cs/synth/SynthParams.h"
 
@@ -18,7 +20,8 @@
 namespace cs
 {
 
-// Milestone 1: parametri, stato e passaggio Direct. Milestone 4: motore dei grani (uscita stereo provvisoria).
+// Milestone 1: parametri e stato. Milestone 4: motore dei grani.
+// Milestone 6: uscita multicanale (Spatializer: VBAP 2D, variazioni a VarRate, Scatter, Direct, meter).
 class ConcatSynthProcessor final : public juce::AudioProcessor
 {
 public:
@@ -85,6 +88,8 @@ public:
     // Seme del generatore casuale del motore (render ripetibili). Chiamare prima di prepareToPlay o a motore fermo.
     void setSynthSeed(std::uint64_t seed) noexcept { synthSeed = seed; }
     const synth::GrainEngine& getGrainEngine() const noexcept { return engine; }
+    // Meter per canale e stato del panner (GUI della Milestone 7).
+    spatial::Spatializer& getSpatializer() noexcept { return spatializer; }
 
     static const juce::Identifier kStateId;
     static const juce::Identifier kCorpusId;
@@ -93,6 +98,7 @@ public:
 
 private:
     void ensureCorpusNode();
+    void readHostTime(synth::HostTime& host) noexcept;
     void processLive(const juce::AudioBuffer<float>& input, int numSamples) noexcept;
     live::LiveAnalysisConfig currentLiveConfig() const;
     void setParamValue(const char* id, float value);
@@ -103,14 +109,9 @@ private:
         void timerCallback() override { owner.updateLiveFromMessageThread(); }
         ConcatSynthProcessor& owner;
     };
-    void renderGrains(juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
     CorpusManager corpusManager;
-
-    std::atomic<float>* directEnable = nullptr;
-    std::atomic<float>* directGainDb = nullptr;
-    juce::SmoothedValue<float> directGain;
 
     // Live Audio ed envelope follower
     live::LiveInput liveInput;
@@ -137,7 +138,14 @@ private:
     synth::SynthParams synthParams;
     std::uint64_t synthSeed = 0x5EED;
     int synthMaxBlock = 0;
-    juce::AudioBuffer<float> synthMix;
+    juce::AudioBuffer<float> inputCopy; // ingresso del pezzo corrente (il buffer è anche l'uscita)
+
+    // Uscita (Milestone 6)
+    spatial::Spatializer spatializer;
+    spatial::OutputParamReader outputReader;
+    std::vector<std::atomic<float>*> outputParamPtrs;
+    std::vector<float> outputValues;
+    spatial::OutputParams outputParams;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ConcatSynthProcessor)
 };
