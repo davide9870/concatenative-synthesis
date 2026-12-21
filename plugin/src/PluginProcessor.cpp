@@ -61,6 +61,7 @@ void ConcatSynthProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     engine.setSeed(synthSeed);
     synthMix.setSize(2, synthMaxBlock);
 
+    corpusManager.setWorkingSampleRate(sampleRate); // i file del corpus seguono la frequenza dell'host
     directGain.reset(sampleRate, 0.02); // rampa di 20 ms contro i click
     const bool on = directEnable->load() >= 0.5f;
     directGain.setCurrentAndTargetValue(on ? dbToGain(directGainDb->load()) : 0.0f);
@@ -159,7 +160,9 @@ juce::AudioProcessorEditor* ConcatSynthProcessor::createEditor()
 
 void ConcatSynthProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
-    const auto state = apvts.copyState();
+    auto state = apvts.copyState();
+    auto corpusNode = state.getChildWithName(kCorpusId);
+    corpusManager.writeState(corpusNode);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
 }
@@ -174,6 +177,7 @@ void ConcatSynthProcessor::setStateInformation(const void* data, int sizeInBytes
     // Versioni future: qui si migrano gli stati più vecchi (tree[kVersionId] < kStateVersion).
     apvts.replaceState(tree);
     ensureCorpusNode();
+    corpusManager.readState(getCorpusState());
 }
 
 } // namespace cs

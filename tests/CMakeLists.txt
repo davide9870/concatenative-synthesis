@@ -14,3 +14,8 @@ catch_discover_tests(cs_tests)
 # I test confrontano valori float esatti di proposito (silenzio, valori dei menu).
 set_source_files_properties(CoreParametersTests.cpp ProcessorTests.cpp SynthKnnTests.cpp SynthEngineTests.cpp SynthProcessorTests.cpp PROPERTIES
     COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-float-equal>")
+
+# Milestone 2: corpus, segmentazione e descrittori
+target_sources(cs_tests PRIVATE AnalysisTests.cpp CorpusTests.cpp)
+set_source_files_properties(AnalysisTests.cpp CorpusTests.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-float-equal>")

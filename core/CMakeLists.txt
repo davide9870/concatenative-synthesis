@@ -2,6 +2,14 @@
 add_library(cs_core STATIC
     src/Parameters.cpp
     src/SpeakerLayouts.cpp
+    src/analysis/Fft.cpp
+    src/analysis/Resampler.cpp
+    src/analysis/Descriptors.cpp
+    src/analysis/Segmentation.cpp
+    src/analysis/UnitDescriptors.cpp
+    src/corpus/Json.cpp
+    src/corpus/Corpus.cpp
+    src/corpus/ToGrainCorpus.cpp
 )
 target_include_directories(cs_core PUBLIC include)
 target_compile_features(cs_core PUBLIC cxx_std_20)
