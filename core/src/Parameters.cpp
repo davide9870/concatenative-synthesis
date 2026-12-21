@@ -364,6 +364,19 @@ std::vector<ParamSpec> build()
     add(boolp("ScatterSeedFixed", "Scatter Seed Fixed", gO, false,
               "When on, the Scatter random generator restarts from Seed, giving repeatable sequences in renders."));
 
+    // Range degli assi della vista Play (§3.6, funzione in più richiesta da Davide): in fondo alla tabella
+    // per non spostare l'ordine dei parametri già salvati.
+    for (const char* axis : { "X", "Y" })
+    {
+        const std::string a = axis;
+        add(flt("Navigation" + a + "RangeMin", a + " Range Min", gN, 0.0f, 100.0f, 0.0f, "%",
+                "Lower end of the " + a + " axis, in percent of the corpus range of the chosen descriptor. "
+                "Grains below it are hidden and never selected (manual removal of outliers)."));
+        add(flt("Navigation" + a + "RangeMax", a + " Range Max", gN, 0.0f, 100.0f, 100.0f, "%",
+                "Upper end of the " + a + " axis, in percent of the corpus range of the chosen descriptor. "
+                "Grains above it are hidden and never selected (manual removal of outliers)."));
+    }
+
     return P;
 }
 

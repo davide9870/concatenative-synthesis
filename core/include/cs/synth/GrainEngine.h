@@ -181,7 +181,7 @@ private:
     std::array<GrainPlayer, kPolyphony> players_ {};
     Random rng_;
     PreparedCorpus* corpus_ = nullptr;
-    std::vector<float> target_, weights_;
+    std::vector<float> target_, weights_, lower_, upper_;
 
     live::LiveTarget live_ {};
     bool lastLiveActive_ = false;
