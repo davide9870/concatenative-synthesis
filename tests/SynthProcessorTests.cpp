@@ -5,6 +5,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
+
 namespace
 {
 struct JuceFixture
@@ -83,4 +85,45 @@ TEST_CASE_METHOD(JuceFixture, "Processor: blocchi più lunghi di quelli preparat
     buf.clear();
     p.processBlock(buf, midi);
     CHECK(p.getGrainEngine().now() == 1000);
+}
+
+TEST_CASE_METHOD(JuceFixture, "Processor: envelope follower sui grani e target di Live Audio", "[plugin][synth][live]")
+{
+    constexpr int block = 512;
+    auto run = [](cs::ConcatSynthProcessor& p, float inputAmp, int blocks) {
+        juce::AudioBuffer<float> buf(2, block);
+        juce::MidiBuffer midi;
+        float peak = 0.0f;
+        for (int k = 0; k < blocks; ++k)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < block; ++i)
+                    buf.setSample(ch, i, inputAmp * std::sin(0.06f * float(k * block + i)));
+            p.processBlock(buf, midi);
+            if (k >= blocks / 2)
+                peak = juce::jmax(peak, buf.getMagnitude(0, 0, block));
+        }
+        return peak;
+    };
+
+    // Envelope follower: con ingresso muto i grani tacciono; Direct resta spento.
+    cs::ConcatSynthProcessor a;
+    a.prepareToPlay(44100.0, block);
+    a.setSynthCorpus(dcCorpus(16));
+    setReal(a, "TrigMode", 2.0f); // Beat
+    CHECK(run(a, 0.0f, 40) > 0.1f);
+    setReal(a, "EnvelopeFollow", 1.0f);
+    CHECK(run(a, 0.0f, 80) < 1e-3f);
+    CHECK(run(a, 0.8f, 80) > 0.05f);
+
+    // Live Audio: in Bow ogni nuovo frame dell'analisi è un nuovo target, anche senza toccare X/Y.
+    cs::ConcatSynthProcessor b;
+    b.prepareToPlay(44100.0, block);
+    b.setSynthCorpus(dcCorpus(16));
+    setReal(b, "TrigMode", 0.0f); // Bow
+    run(b, 0.5f, 20);
+    CHECK(b.getGrainEngine().numEvents() == 0); // XY Control fermo
+    setReal(b, "ControlMode", 1.0f);
+    run(b, 0.5f, 40);
+    CHECK(b.getGrainEngine().numEvents() > 0);
 }

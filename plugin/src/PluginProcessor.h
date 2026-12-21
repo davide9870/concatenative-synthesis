@@ -135,6 +135,7 @@ private:
     live::LiveInput liveInput;
     live::LiveAnalyzer liveAnalyzer;
     live::EnvelopeFollower envFollower;
+    bool envFollowActive = false; // EnvelopeFollow on: guadagno applicato ai grani nel blocco corrente
     std::vector<float> liveMono, envGain; // preallocati in prepareToPlay
     std::atomic<float> envFollowerMeterDb { -99.0f };
     double liveSampleRate = 0.0;
