@@ -10,6 +10,8 @@ outlets = 2; // 0 verso amxd~, 1 verso cs-mubu (tutti e due passano per deferlow
 
 var patch = this.patcher;
 var DEVICE = "SKataRT.amxd";
+var DEVICE_BYTES = 107685642; // dimensione della 1.8.1 di riferimento
+var DEVICE_FOLDER = "261221-skatart_clone"; // cartella di Davide, accanto al repo
 var KNOWN_PARAMS = ["ControlMode", "TrigMode", "EnvAttack", "ChopSegmentDuration", "OnsetPreset"];
 var SEGMENT_COLUMNS = ["Duration", "FrequencyMean", "EnergyMean", "PeriodicityMean",
                        "AC1Mean", "LoudnessMean", "CentroidMean", "SpreadMean"];
@@ -193,17 +195,22 @@ function apri() {
 
 function loadDevice(ok, fail) {
     if (device) { patch.remove(device); device = null; }
-    var path = devicePath;
+    var path = devicePath || findDevice();
     if (!path) {
-        if (!exists(baseDir() + "max/" + DEVICE)) {
-            fail("non trovo " + DEVICE + " accanto alla patch: copialo lì o premi Scegli");
-            return;
-        }
-        path = DEVICE;
-    } else if (!exists(path)) {
+        fail("non trovo " + DEVICE + ": premi Scegli e indicalo");
+        return;
+    }
+    var f = new File(path, "read");
+    var opened = f.isopen, bytes = opened ? f.eof : 0;
+    f.close();
+    if (!opened) {
         fail("non riesco ad aprire " + path);
         return;
     }
+    var note = path + (bytes === DEVICE_BYTES ? "" : " (ATTENZIONE: " + bytes + " byte, la 1.8.1 di riferimento ne ha " + DEVICE_BYTES + ")");
+    log("SKataRT: " + note);
+    // Accanto alla patch basta il nome, che Max cerca nella cartella della patch.
+    if (path === baseDir() + "max/" + DEVICE) path = DEVICE;
     deviceMessages = [];
     device = patch.newdefault(40, 760, "amxd~", path);
     patch.connect(patch.getnamed("versoDevice"), 0, device, 0);
@@ -221,15 +228,29 @@ function loadDevice(ok, fail) {
             for (var k = 0; k < KNOWN_PARAMS.length; k++)
                 if (mentions(KNOWN_PARAMS[k])) found++;
             tries++;
-            if (found === KNOWN_PARAMS.length) ok(deviceMessages.length);
+            if (found === KNOWN_PARAMS.length) ok(note);
             else if (tries < 30) ask();
             else fail(deviceMessages.length ? "il device risponde, ma mancano dei parametri (" + found + " su " + KNOWN_PARAMS.length + ")"
-                                            : "il device non risponde dopo 30 s");
+                                            : "il device non risponde dopo 30 s (" + note + ")" +
+                                              (path === DEVICE ? "" : ". Prova a copiarlo accanto alla patch"));
         });
     };
     after(3000, ask);
 }
 loadDevice.local = 1;
+
+// Cerca SKataRT.amxd accanto alla patch, poi risalendo le cartelle e in DEVICE_FOLDER.
+function findDevice() {
+    var parts = (baseDir() + "max").split("/");
+    for (var up = 0; up < 6 && parts.length > 1; up++) {
+        var dir = parts.join("/") + "/";
+        if (exists(dir + DEVICE)) return dir + DEVICE;
+        if (exists(dir + DEVICE_FOLDER + "/" + DEVICE)) return dir + DEVICE_FOLDER + "/" + DEVICE;
+        parts.pop();
+    }
+    return "";
+}
+findDevice.local = 1;
 
 function mentions(name) {
     for (var i = 0; i < deviceMessages.length; i++)
@@ -372,8 +393,8 @@ testAudio.local = 1;
 
 function testDevice() {
     result(3, "SKataRT si carica", "run");
-    loadDevice(function (n) {
-        result(3, "SKataRT si carica", "ok", n + " risposte da amxd~");
+    loadDevice(function (note) {
+        result(3, "SKataRT si carica", note.indexOf("ATTENZIONE") < 0 ? "ok" : "ko", note);
         testParameter();
     }, function (why) {
         result(3, "SKataRT si carica", "ko", why);

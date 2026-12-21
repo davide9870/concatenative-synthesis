@@ -9,7 +9,9 @@ La patch ha due pulsanti: **Auto-test** controlla che tutto funzioni, **Taratura
    cd ~/Developer/concatenative-synthesis && git fetch && git switch claude/project-thread-xk9r90
    ```
    Se il ramo è già unito a `main`: `git switch main && git pull`.
-2. Copia `SKataRT.amxd` (la 1.8.1) in `reference/calibration/max/`. Git lo ignora, quindi non finisce nel repo. In alternativa, nella patch premi **Scegli SKataRT.amxd** e indicalo dove si trova.
+2. Metti `SKataRT.amxd` (la 1.8.1) in `reference/calibration/max/`, accanto alla patch: è la posizione più sicura. Git lo ignora, quindi non finisce nel repo.
+
+La patch lo cerca lì, poi nelle cartelle superiori e in `261221-skatart_clone` accanto al repo. Se è altrove, premi **Scegli SKataRT.amxd**. Il controllo 3 mostra il file usato e avvisa se la dimensione non è quella della 1.8.1 di riferimento.
 
 ## Auto-test
 
@@ -22,7 +24,7 @@ La patch ha due pulsanti: **Auto-test** controlla che tutto funzioni, **Taratura
 |---|---|
 | 1. Scrittura dei dati | Max non scrive file: è il limite della demo, oppure manca il permesso o la cartella `risultati/`. |
 | 2. Scrittura dell'audio | Se l'audio non si accende, scegli un driver in Options > Audio Status e riprova. |
-| 3. SKataRT si carica | Controlla che `SKataRT.amxd` sia accanto alla patch, oppure usa **Scegli SKataRT.amxd**. |
+| 3. SKataRT si carica | Leggi il percorso mostrato e copia la 1.8.1 accanto alla patch. |
 | 4. SKataRT risponde ai comandi | Manda `risultati/autotest-esito.txt`: contiene le risposte del device. |
 | 5. Analisi MuBu/PiPo | Installa **MuBu For Max** da File > Show Package Manager, riavvia Max e riprova. |
 

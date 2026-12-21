@@ -26,12 +26,19 @@ function wavFile(amp, seconds) {
 }
 
 function run(command, opt) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "cs-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "cs-"));
+    const root = path.join(home, "concatenative-synthesis/reference/calibration");
     fs.cpSync(SRC, root, { recursive: true });
     fs.rmSync(path.join(root, "risultati"), { recursive: true, force: true });
     if (!opt.noFolder) fs.mkdirSync(path.join(root, "risultati"));
-    const dev = path.join(root, "max/SKataRT.amxd");
-    if (opt.noDevice) fs.rmSync(dev, { force: true }); else fs.writeFileSync(dev, "x");
+    fs.rmSync(path.join(root, "max/SKataRT.amxd"), { force: true });
+    const dev = opt.sibling ? path.join(home, "261221-skatart_clone/SKataRT.amxd") : path.join(root, "max/SKataRT.amxd");
+    if (!opt.noDevice) {
+        fs.mkdirSync(path.dirname(dev), { recursive: true });
+        fs.writeFileSync(dev, "");
+        fs.truncateSync(dev, opt.wrongDevice ? 1000 : 107685642);
+    }
+    let loaded = null;
 
     const names = checkPatch("cs-taratura.maxpat");
     checkPatch("cs-mubu.maxpat");
@@ -58,9 +65,9 @@ function run(command, opt) {
         constructor(p, access) {
             this.p = p; this.w = access === "write"; this.position = 0;
             this.isopen = this.w ? fs.existsSync(path.dirname(p)) && !opt.noDataWrite : fs.existsSync(p);
-            this.b = this.isopen && fs.existsSync(p) ? fs.readFileSync(p) : Buffer.alloc(0);
+            this.b = this.isopen && fs.existsSync(p) && !p.endsWith(".amxd") ? fs.readFileSync(p) : Buffer.alloc(0);
         }
-        get eof() { return this.b.length; }
+        get eof() { return this.p.endsWith(".amxd") ? fs.statSync(this.p).size : this.b.length; }
         set eof(n) { this.b = this.b.subarray(0, n); }
         take(n) { const r = this.b.subarray(this.position, this.position + n); this.position += r.length; return r; }
         readstring(n) { return this.take(n).toString("latin1"); }
@@ -77,7 +84,7 @@ function run(command, opt) {
     }
     const g = {
         patcher: { filepath: path.join(root, "max/cs-taratura.maxpat"), getnamed: box, remove() {}, connect() {},
-            newdefault: (x, y, ...a) => ({ a }) },
+            newdefault: (x, y, ...a) => { if (a[0] === "amxd~") loaded = a[1]; return { a }; } },
         max: { version: "900", os: "macintosh" }, File: MaxFile, Folder: MaxFolder, post() {},
         arrayfromargs: (a) => [...a],
         Date: class { getTime() { return clock; } toString() { return "data"; } },
@@ -115,18 +122,22 @@ function run(command, opt) {
     assert.strictEqual(task, null, "lo script non si è fermato");
     const dir = path.join(root, "risultati");
     const files = fs.existsSync(dir) ? Object.fromEntries(fs.readdirSync(dir).map((f) => [f, fs.readFileSync(path.join(dir, f), "latin1")])) : {};
-    fs.rmSync(root, { recursive: true });
-    return { screen, files };
+    fs.rmSync(home, { recursive: true });
+    return { screen, files, loaded, dev };
 }
 
 let r = run("autotest", {});
 assert.match(r.screen.esito, /^TUTTO OK/);
 for (let i = 1; i <= 5; i++) assert.match(r.screen["riga" + i], /: OK/);
 assert(r.files["autotest-esito.txt"].includes("amxd~ > info param EnvAttack"));
+assert.strictEqual(r.loaded, "SKataRT.amxd");
+r = run("autotest", { sibling: true });
+assert.match(r.screen.esito, /^TUTTO OK/);
+assert.strictEqual(r.loaded, r.dev);
 
 const cases = [
     [{ noFolder: true }, 1], [{ noDataWrite: true }, 1], [{ noAudioWrite: true }, 2], [{ noDsp: true }, 2],
-    [{ noDevice: true }, 3], [{ deadDevice: true }, 3], [{ noMubu: true }, 5],
+    [{ noDevice: true }, 3], [{ wrongDevice: true }, 3], [{ deadDevice: true }, 3], [{ noMubu: true }, 5],
 ];
 for (const [opt, line] of cases) {
     r = run("autotest", opt);
