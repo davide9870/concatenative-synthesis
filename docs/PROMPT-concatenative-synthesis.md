@@ -9,7 +9,7 @@ Costruire un plugin audio **VST3** (macOS, Apple Silicon; host principale **Reap
 Vincoli:
 - **Nessun codice, binario o libreria IRCAM** (MuBu, PiPo, spat5): solo codice scritto da zero. Il device originale serve **solo come riferimento di misura**.
 - Framework: **JUCE** (CMake), C++17 o successivo. Niente dipendenze AGPL (quindi **niente Essentia nel plugin**; Essentia si può usare solo negli script di confronto).
-- Per ora **attenersi alle funzioni di SKataRT**: nessuna funzione in più, salvo quelle elencate in §6 (adattamenti per VST/Reaper, descrittori aggiuntivi di CataRT e funzione Scatter).
+- Per ora **attenersi alle funzioni di SKataRT**: nessuna funzione in più, salvo quelle elencate in §6 (adattamenti per VST/Reaper, descrittori aggiuntivi di CataRT, funzione Scatter e range degli assi X/Y).
 - Motore DSP separato dall'interfaccia e testabile senza GUI (libreria `core/` + test unitari + un eseguibile CLI di rendering offline).
 
 ## 1. Materiale di riferimento
@@ -203,6 +203,14 @@ Codice in `plugin/src/ui/` (LookAndFeel, controlli collegati all'APVTS, pannelli
 - **Meter**: per canale dal panner; per voce (due barre L/R accanto al nome) dal picco dei grani di ciascuna voce; ingresso secondo L/R/LR. Scala −60…0 dB, caduta 20 dB/s.
 - **Senza controllo** (come in SKataRT, o in attesa della PR successiva): `LiveDownsampling`, `ScatterSeed`, `ScatterSeedFixed`, parametri delle viste Analyze ed Edit.
 
+### 3.6 Range degli assi X e Y (richiesta di Davide, 2026-12-21)
+Funzione in più rispetto a SKataRT, chiesta da Davide per togliere a mano gli outlier.
+- Di base gli assi si scalano da soli fra minimo e massimo del descrittore nel corpus analizzato (come `scale -1. 1. min max` di SKataRT), nella vista e nel kNN.
+- Parametri nuovi `NavigationXRangeMin`, `NavigationXRangeMax`, `NavigationYRangeMin`, `NavigationYRangeMax`: 0–100 % del range del corpus del descrittore scelto, default 0 e 100. Sono in fondo alla tabella per non spostare l'ordine dei parametri esistenti.
+- La vista Play mostra solo [min, max], che riempie il quadrato: grafico, cerchio del raggio e target si ridimensionano insieme.
+- **Decisione di Davide**: i grani fuori range sono esclusi anche dal suono. Il kNN non li sceglie, in XY Control e in Live Audio, e il target X/Y −1…+1 copre solo il range scelto.
+- Interfaccia: due barre lungo il bordo inferiore (X) e sinistro (Y) della vista Play. Si trascinano le maniglie o il tratto in mezzo, con il doppio clic si torna al range intero. Il pulsante R accanto a Color riporta anche i range ai default.
+
 ## 4. Interfaccia (seguire l'artboard A)
 
 Finestra unica di circa 1520 × 652 px, stile Ableton Live scuro: barra del device con pallino di accensione, pannelli con bordo nero, knob ad arco arancione (blu per Duration, Width, Spread, Chance), riquadri di variazione sotto i knob, pulsanti piccoli circolari **R**, **Q**, **L**.
@@ -233,7 +241,7 @@ Finestra unica di circa 1520 × 652 px, stile Ableton Live scuro: barra del devi
 - Rimossi: **Output Routing / Audio To Track** (specifici di Live; in Reaper c'è la matrice) e **Float** (la finestra del Corpus Editor è integrata).
 - Il riferimento al tempo e al trasporto di Live diventa il tempo e il trasporto dell'host (`AudioPlayHead`).
 - `OutputChannels` (2–16, anche dispari) è sostituito dai layout Stereo, 4.0 e 8.0 dello Speaker Setup, e **Mode** (Pairwise/Circular) è rimosso (l'ordine dei canali è nella variante di layout).
-- Aggiunti i **descrittori di CataRT** (§2.3) e la funzione **Scatter** (§2.9).
+- Aggiunti i **descrittori di CataRT** (§2.3), la funzione **Scatter** (§2.9) e il **range degli assi X/Y** della vista Play (§3.6).
 
 ## 7. Taratura contro l'originale
 
