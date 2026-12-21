@@ -206,6 +206,22 @@ std::vector<ParamSpec> build()
     add(choice("OnsetPreset", "Onset Preset", gA, { "Melodic", "Harmonic", "Rhythmic" }, 0,
                "Preset for the Onset segmentation parameters."));
 
+    // Estensione rispetto a SKataRT (§3.2): impostazioni FFT dell'analisi del corpus.
+    // I default sono quelli di SKataRT (@descr.winsize 2048 @descr.hopsize 128): per suonare
+    // come l'originale vanno lasciati così. Valgono per le analisi eseguite dopo la modifica.
+    auto addAnalysisFft = [&](ParamSpec p) {
+        p.automatable = false;
+        add(std::move(p));
+    };
+    addAnalysisFft(choice("AnalyzeWinSize", "Analysis Window Size", gA, { "512", "1024", "2048", "4096", "8192" }, 2,
+                          "Analysis window size in samples (SKataRT: 2048). Applies to the next analysis."));
+    addAnalysisFft(choice("AnalyzeHopSize", "Analysis Hop Size", gA, { "32", "64", "128", "256", "512", "1024" }, 2,
+                          "Analysis hop size in samples (SKataRT: 128). Applies to the next analysis."));
+    addAnalysisFft(choice("AnalyzeHopSizeNone", "Analysis Hop Size (None)", gA, { "128", "256", "512", "1024", "2048" }, 3,
+                          "Analysis hop size when segmentation is None, i.e. one grain per file (SKataRT: 1024)."));
+    addAnalysisFft(choice("AnalyzeFftSize", "Analysis FFT Size", gA, { "Auto", "512", "1024", "2048", "4096", "8192", "16384" }, 0,
+                          "FFT size for the spectral descriptors. Auto = the window size; larger values zero-pad the window."));
+
     // ---------------------------------------------------------------- Edit
     const std::string gE = "Edit";
     add(boolp("EditActive", "Edit Active", gE, true,

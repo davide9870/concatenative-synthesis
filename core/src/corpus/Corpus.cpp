@@ -93,16 +93,17 @@ bool Corpus::analyzeVoice(int v, const SegmentationSettings& seg, const Analysis
 
     voice.units = std::move(units);
     voice.segmentation = seg;
+    voice.analysis = base;
     voice.analyzed = true;
     if (progress)
         progress->fraction.store(1.0);
     return true;
 }
 
-void Corpus::reanalyzeUnits(int v, const AnalysisSettings& base)
+void Corpus::reanalyzeUnits(int v)
 {
     auto& voice = voices.at(size_t(v));
-    const AnalysisSettings as = voice.segmentation.analysisSettings(base);
+    const AnalysisSettings as = voice.segmentation.analysisSettings(voice.analysis);
     for (int fi = 0; fi < int(voice.files.size()); ++fi)
     {
         const auto& file = *voice.files[size_t(fi)];
@@ -198,6 +199,49 @@ SegmentationSettings segmentationFromJson(const json::Value& j)
     return s;
 }
 
+json::Value analysisToJson(const AnalysisSettings& a)
+{
+    auto j = json::Value::object();
+    j.set("winSize", a.winSize);
+    j.set("hopSize", a.hopSize);
+    j.set("hopSizeNone", a.hopSizeNone);
+    j.set("fftSize", a.fftSize);
+    j.set("frameTimeAtCentre", a.frameTimeAtCentre);
+    j.set("minFreq", a.minFreq);
+    j.set("yinDownsampling", a.yinDownsampling);
+    j.set("yinThreshold", a.yinThreshold);
+    j.set("loudnessFloorDb", a.loudnessFloorDb);
+    j.set("midBandLowHz", a.midBandLowHz);
+    j.set("midBandHighHz", a.midBandHighHz);
+    j.set("highBandLowHz", a.highBandLowHz);
+    j.set("highBandHighHz", a.highBandHighHz);
+    j.set("flatnessLowBin", a.flatnessLowBin);
+    j.set("flatnessHighBin", a.flatnessHighBin);
+    return j;
+}
+
+AnalysisSettings analysisFromJson(const json::Value& j)
+{
+    AnalysisSettings a;
+    auto num = [&j](const char* k, double def) { return j.find(k) ? j.find(k)->asNumber(def) : def; };
+    a.winSize = int(num("winSize", a.winSize));
+    a.hopSize = int(num("hopSize", a.hopSize));
+    a.hopSizeNone = int(num("hopSizeNone", a.hopSizeNone));
+    a.fftSize = int(num("fftSize", a.fftSize));
+    a.frameTimeAtCentre = num("frameTimeAtCentre", a.frameTimeAtCentre) != 0.0;
+    a.minFreq = num("minFreq", a.minFreq);
+    a.yinDownsampling = int(num("yinDownsampling", a.yinDownsampling));
+    a.yinThreshold = num("yinThreshold", a.yinThreshold);
+    a.loudnessFloorDb = num("loudnessFloorDb", a.loudnessFloorDb);
+    a.midBandLowHz = num("midBandLowHz", a.midBandLowHz);
+    a.midBandHighHz = num("midBandHighHz", a.midBandHighHz);
+    a.highBandLowHz = num("highBandLowHz", a.highBandLowHz);
+    a.highBandHighHz = num("highBandHighHz", a.highBandHighHz);
+    a.flatnessLowBin = int(num("flatnessLowBin", a.flatnessLowBin));
+    a.flatnessHighBin = int(num("flatnessHighBin", a.flatnessHighBin));
+    return a;
+}
+
 bool isIndexKey(const std::string& k)
 {
     return !k.empty() && std::all_of(k.begin(), k.end(), [](char c) { return c >= '0' && c <= '9'; });
@@ -237,6 +281,7 @@ json::Value Corpus::voiceToJson(int v) const
     ext.set("sampleRate", sampleRate);
     ext.set("analyzed", voice.analyzed);
     ext.set("segmentation", segmentationToJson(voice.segmentation));
+    ext.set("analysis", analysisToJson(voice.analysis));
     auto cols = json::Value::array();
     for (const auto& n : descriptorNames())
         cols.push(n);
@@ -316,6 +361,8 @@ bool Corpus::voiceFromJson(int v, const json::Value& j, std::string* error)
         }
         if (const auto* s = ext->find("segmentation"))
             voice.segmentation = segmentationFromJson(*s);
+        if (const auto* a = ext->find("analysis"))
+            voice.analysis = analysisFromJson(*a);
     }
     else
     {

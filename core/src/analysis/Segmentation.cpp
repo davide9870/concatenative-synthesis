@@ -10,7 +10,8 @@ namespace cs::analysis
 AnalysisSettings SegmentationSettings::analysisSettings(AnalysisSettings base) const
 {
     // SKataRT, finestra None: "chop size 0, can use large hopsize of 1024".
-    base.hopSize = mode == SegmentationMode::None ? 1024 : 128;
+    if (mode == SegmentationMode::None)
+        base.hopSize = base.hopSizeNone;
     return base;
 }
 

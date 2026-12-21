@@ -1,9 +1,11 @@
 #include "cs/analysis/Descriptors.h"
 
 #include "cs/analysis/Fft.h"
+#include "cs/Parameters.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <numbers>
 
 namespace cs::analysis
@@ -18,6 +20,21 @@ const std::array<std::string, kNumFrameCols>& frameColumnNames()
     return names;
 }
 
+AnalysisSettings AnalysisSettings::fromParams(const std::function<float(std::string_view)>& get)
+{
+    auto choiceValue = [&get](std::string_view id) {
+        const auto* spec = cs::findParam(id);
+        const int idx = std::clamp(int(std::lround(get(id))), 0, int(spec->choices.size()) - 1);
+        return std::atoi(spec->choices[size_t(idx)].c_str()); // "Auto" -> 0
+    };
+    AnalysisSettings a;
+    a.winSize = choiceValue("AnalyzeWinSize");
+    a.hopSize = choiceValue("AnalyzeHopSize");
+    a.hopSizeNone = choiceValue("AnalyzeHopSizeNone");
+    a.fftSize = choiceValue("AnalyzeFftSize");
+    return a;
+}
+
 struct FrameAnalyzer::Impl
 {
     AnalysisSettings s;
@@ -28,7 +45,7 @@ struct FrameAnalyzer::Impl
     int midLo, midHi, highLo, highHi, flatLo, flatHi;
 
     Impl(const AnalysisSettings& settings, double sampleRate)
-        : s(settings), sr(sampleRate), fft(nextPow2(settings.winSize))
+        : s(settings), sr(sampleRate), fft(nextPow2(std::max(settings.winSize, settings.fftSize)))
     {
         const int n = s.winSize;
         hann.resize(size_t(n));
@@ -270,6 +287,7 @@ FrameMatrix analyzeFrames(const std::vector<float>& mono, double sampleRate, con
     m.sampleRate = sampleRate;
     m.hopSize = settings.hopSize;
     m.winSize = settings.winSize;
+    m.timeAtCentre = settings.frameTimeAtCentre;
 
     const long long len = (long long)mono.size();
     const long long hop = std::max(1, settings.hopSize);

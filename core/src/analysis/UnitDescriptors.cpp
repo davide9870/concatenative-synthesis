@@ -19,11 +19,12 @@ UnitDescriptors segmentDescriptors(const FrameMatrix& fm, const Segment& seg, in
         return u;
 
     const double hopMs = 1000.0 * fm.hopSize / fm.sampleRate;
-    int first = std::clamp(int(std::ceil(seg.startMs / hopMs - 1e-9)), 0, n);
-    int last = std::clamp(int(std::ceil(seg.endMs / hopMs - 1e-9)), 0, n); // escluso
+    const double off = fm.offsetMs();
+    int first = std::clamp(int(std::ceil((seg.startMs - off) / hopMs - 1e-9)), 0, n);
+    int last = std::clamp(int(std::ceil((seg.endMs - off) / hopMs - 1e-9)), 0, n); // escluso
     if (last <= first)
     {
-        first = std::clamp(int(std::floor(seg.startMs / hopMs + 1e-9)), 0, n - 1);
+        first = std::clamp(int(std::floor((seg.startMs - off) / hopMs + 1e-9)), 0, n - 1);
         last = first + 1;
     }
 

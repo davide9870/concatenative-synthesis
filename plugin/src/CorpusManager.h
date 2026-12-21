@@ -38,8 +38,10 @@ public:
     // Comandi (asincroni, in coda sul thread di lavoro).
     void importFiles(int voice, const juce::Array<juce::File>& files, ImportMode mode);
     void importFolder(int voice, const juce::File& folder, ImportMode mode);
-    void analyzeVoice(int voice, const analysis::SegmentationSettings& settings);
-    void analyzeAll(const analysis::SegmentationSettings& settings);
+    void analyzeVoice(int voice, const analysis::SegmentationSettings& settings,
+                      const analysis::AnalysisSettings& analysis = {});
+    void analyzeAll(const analysis::SegmentationSettings& settings,
+                    const analysis::AnalysisSettings& analysis = {});
     void clearVoice(int voice);
     void clearAll();
     void readVoiceJson(int voice, const juce::File& jsonFile);

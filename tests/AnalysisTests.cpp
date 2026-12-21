@@ -370,3 +370,94 @@ TEST_CASE("Descrittori per grano: media dei frame e colonne dei menu", "[analysi
     CHECK(skatartColumns()[1] == kUnitPitch);
     CHECK(skatartColumns()[6] == kUnitBrightness);
 }
+
+TEST_CASE("Impostazioni di analisi modificabili: finestra, hop, FFT, istante dei frame", "[analysis][settings]")
+{
+    const auto x = sine(440.0, 1.0);
+
+    AnalysisSettings s;
+    s.winSize = 1024;
+    s.hopSize = 256;
+    s.fftSize = 4096; // FFT più grande della finestra: zero padding
+    const auto fm = analyzeFrames(x, kSr, s);
+    CHECK(fm.numFrames() == int((x.size() + 255) / 256));
+    CHECK(fm.winSize == 1024);
+    CHECK(fm.at(40, kFrameFrequency) == Approx(440.0).epsilon(0.02));
+
+    // Il default resta quello di SKataRT, con istante all'inizio della finestra.
+    const AnalysisSettings d;
+    CHECK(d.winSize == 2048);
+    CHECK(d.hopSize == 128);
+    CHECK(d.hopSizeNone == 1024);
+    CHECK_FALSE(d.frameTimeAtCentre);
+
+    // Istante al centro: stessi frame, datati mezza finestra dopo.
+    AnalysisSettings c;
+    c.frameTimeAtCentre = true;
+    const auto fc = analyzeFrames(x, kSr, c);
+    const auto fs = analyzeFrames(x, kSr, {});
+    CHECK(fc.frameTimeMs(10) - fs.frameTimeMs(10) == Approx(1000.0 * 1024.0 / kSr));
+    CHECK(fc.at(10, kFrameLoudness) == fs.at(10, kFrameLoudness));
+
+    // None usa hopSizeNone, Chop usa hopSize.
+    SegmentationSettings none;
+    none.mode = SegmentationMode::None;
+    AnalysisSettings custom;
+    custom.hopSize = 64;
+    custom.hopSizeNone = 512;
+    CHECK(none.analysisSettings(custom).hopSize == 512);
+    none.mode = SegmentationMode::Chop;
+    CHECK(none.analysisSettings(custom).hopSize == 64);
+}
+
+TEST_CASE("Con i frame datati al centro i segmenti Onset partono sull'attacco", "[analysis][settings]")
+{
+    std::vector<float> x = silence(0.2);
+    for (int k = 0; k < 3; ++k)
+    {
+        auto n = sine(330.0 * (k + 1), 0.3, 0.5);
+        for (size_t i = 0; i < n.size(); ++i)
+            n[i] *= float(std::exp(-double(i) / (0.05 * kSr)));
+        append(x, n);
+    }
+    SegmentationSettings s;
+    s.mode = SegmentationMode::Onset;
+    s.onset.startIsOnset = false;
+    AnalysisSettings start, centre;
+    centre.frameTimeAtCentre = true;
+    const auto segStart = segmentFile(s, analyzeFrames(x, kSr, start), durationMs(x));
+    const auto segCentre = segmentFile(s, analyzeFrames(x, kSr, centre), durationMs(x));
+    REQUIRE(segStart.size() == 3);
+    REQUIRE(segCentre.size() == 3);
+    const double attack = 200.0;
+    CHECK(attack - segStart[0].startMs > 20.0);              // anticipato di circa una finestra
+    CHECK(std::abs(segCentre[0].startMs - attack) < 25.0);   // sull'attacco
+}
+
+TEST_CASE("Parametri FFT dell'analisi: default di SKataRT e lettura dal menu", "[analysis][params]")
+{
+    for (const char* id : { "AnalyzeWinSize", "AnalyzeHopSize", "AnalyzeHopSizeNone", "AnalyzeFftSize" })
+    {
+        INFO(id);
+        const auto* spec = cs::findParam(id);
+        REQUIRE(spec != nullptr);
+        CHECK_FALSE(spec->automatable);
+    }
+    auto defaults = [](std::string_view id) { return cs::findParam(id)->def; };
+    const auto d = AnalysisSettings::fromParams(defaults);
+    CHECK(d.winSize == 2048);
+    CHECK(d.hopSize == 128);
+    CHECK(d.hopSizeNone == 1024);
+    CHECK(d.fftSize == 0);
+
+    auto custom = [](std::string_view id) -> float {
+        if (id == "AnalyzeWinSize") return 1; // 1024
+        if (id == "AnalyzeHopSize") return 3; // 256
+        if (id == "AnalyzeFftSize") return 4; // 4096
+        return cs::findParam(id)->def;
+    };
+    const auto c = AnalysisSettings::fromParams(custom);
+    CHECK(c.winSize == 1024);
+    CHECK(c.hopSize == 256);
+    CHECK(c.fftSize == 4096);
+}

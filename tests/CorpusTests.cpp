@@ -159,7 +159,12 @@ TEST_CASE("Corpus: JSON della voce, andata e ritorno con i valori di Edit", "[co
     analysis::SegmentationSettings seg;
     seg.mode = analysis::SegmentationMode::Onset;
     seg.onset.maxDurationMs = 300.0;
-    REQUIRE(c.analyzeVoice(1, seg));
+    analysis::AnalysisSettings as;
+    as.winSize = 1024;
+    as.hopSize = 64;
+    as.yinDownsampling = 2;
+    as.highBandLowHz = 6000.0;
+    REQUIRE(c.analyzeVoice(1, seg, as));
     // Modifiche della vista Edit
     auto& u = const_cast<CorpusUnit&>(c.voice(1).units[1]);
     u.active = false;
@@ -188,6 +193,10 @@ TEST_CASE("Corpus: JSON della voce, andata e ritorno con i valori di Edit", "[co
     REQUIRE(dst.size() == src.size());
     CHECK(d.voice(4).segmentation.mode == analysis::SegmentationMode::Onset);
     CHECK(d.voice(4).segmentation.onset.maxDurationMs == 300.0);
+    CHECK(d.voice(4).analysis.winSize == 1024);
+    CHECK(d.voice(4).analysis.hopSize == 64);
+    CHECK(d.voice(4).analysis.yinDownsampling == 2);
+    CHECK(d.voice(4).analysis.highBandLowHz == 6000.0);
     for (size_t i = 0; i < src.size(); ++i)
     {
         INFO(i);
