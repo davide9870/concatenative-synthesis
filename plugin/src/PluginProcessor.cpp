@@ -43,6 +43,13 @@ ConcatSynthProcessor::ConcatSynthProcessor()
     lp.envRelease = raw("EnvFollowRelease");
     lastAudioType = int(apvts.getRawParameterValue("LiveAudioType")->load());
 
+    for (const auto& id : synthReader.ids())
+    {
+        auto* ptr = apvts.getRawParameterValue(id);
+        jassert(ptr != nullptr);
+        synthParamPtrs.push_back(ptr);
+    }
+    synthValues.assign(synthParamPtrs.size(), 0.0f);
     ensureCorpusNode();
     liveTimer.startTimerHz(20);
 }
@@ -76,6 +83,11 @@ void ConcatSynthProcessor::ensureCorpusNode()
 
 void ConcatSynthProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    synthMaxBlock = juce::jmax(64, samplesPerBlock);
+    engine.prepare(sampleRate, synthMaxBlock);
+    engine.setSeed(synthSeed);
+    synthMix.setSize(2, synthMaxBlock);
+
     corpusManager.setWorkingSampleRate(sampleRate); // i file del corpus seguono la frequenza dell'host
 
     // Live Audio: buffer per il blocco più lungo annunciato dall'host, analizzatore per questa frequenza.
@@ -134,6 +146,48 @@ void ConcatSynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 
     for (int ch = directCh; ch < numOut; ++ch)
         buffer.clear(ch, 0, numSamples);
+
+    renderGrains(buffer, numSamples);
+}
+
+void ConcatSynthProcessor::renderGrains(juce::AudioBuffer<float>& buffer, int numSamples) noexcept
+{
+    if (synthMaxBlock <= 0 || buffer.getNumChannels() < 2)
+        return;
+
+    for (size_t i = 0; i < synthParamPtrs.size(); ++i)
+        synthValues[i] = synthParamPtrs[i]->load(std::memory_order_relaxed);
+    synthReader.read(synthValues.data(), synthParams);
+
+    synth::HostTime host;
+    if (auto* ph = getPlayHead())
+        if (const auto pos = ph->getPosition())
+        {
+            if (const auto bpm = pos->getBpm())
+                host.bpm = *bpm;
+            host.playing = pos->getIsPlaying();
+            if (const auto ppq = pos->getPpqPosition())
+            {
+                host.hasPpq = true;
+                host.ppqAtBlockStart = *ppq;
+            }
+        }
+
+    auto* corpus = corpusExchange.acquire();
+    const double samplesPerBeat = getSampleRate() * 60.0 / juce::jmax(1.0, host.bpm);
+
+    // Uscita provvisoria: somma stereo degli 8 bus delle voci sui canali 1-2 (VBAP nella Milestone 6).
+    for (int start = 0; start < numSamples; start += synthMaxBlock)
+    {
+        const int n = juce::jmin(synthMaxBlock, numSamples - start);
+        host.ppqAtBlockStart += start > 0 ? double(synthMaxBlock) / samplesPerBeat : 0.0;
+        engine.process(corpus, synthParams, host, n);
+        synthMix.clear(0, n);
+        synthMix.clear(1, n);
+        engine.mixToStereo(synthMix.getWritePointer(0), synthMix.getWritePointer(1), n);
+        buffer.addFrom(0, start, synthMix, 0, 0, n);
+        buffer.addFrom(1, start, synthMix, 1, 0, n);
+    }
 }
 
 live::LiveAnalysisConfig ConcatSynthProcessor::currentLiveConfig() const

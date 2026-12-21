@@ -176,6 +176,31 @@ Scelte di Claude (provvisorie, da misurare in M3 contro `mubu.process`):
 - Stato dell'host: per ogni voce il JSON della voce nel nodo `Corpus`; all'apertura del progetto i file si ricaricano dai percorsi (se un file manca la voce resta vuota e l'errore si segnala).
 
 Da verificare in Max (M3): valori dei tre `OnsetPreset`; frequenza a cui `@resamplefiles 1` ricampiona i file (quella di Max/Live?); default di `descr.downsampling` e `descr.threshold`; istante dei frame; numero di frame a fine file; gestione dei file stereo; contenuto esatto della riga di `track 2 dump` scritta nel JSON.
+### 3.3 Milestone 4: letture delle patch e scelte provvisorie (2026-12-21)
+Le patch di SKataRT 1.8.1 sono incorporate come JSON in `SKataRT.amxd` (13 blob: patch principale, `camu.select`, `camu.random`, `camu.random.filter`, `camu.triggermode`, `camu.target`, `camu.cont`…). Lette solo per misurare; nessun codice IRCAM nel plugin.
+
+Letto nelle patch (implementato così):
+- **kNN**: in XY Control i pesi sono 1 sulle due colonne degli assi e 0 altrove; il target X/Y (−1…+1) è riportato fra minimo e massimo della colonna (`scale -1. 1. min max`). `NavigationRadius` 0–100 % diventa `radius` 0–4 (`scale 0. 100. 0. 4.`); il cerchio in vista Play è disegnato come radius × deviazione standard di ciascun asse, quindi la distanza è euclidea sulle colonne **normalizzate per deviazione standard**. `scaling minmax` riguarda solo il target in Live Audio dopo la calibrazione (Milestone 5).
+- Menu → colonne del corpus: `zl lookup 1 3 5 6 0` (Pitch→FrequencyMean, Periodicity, Loudness, Brightness→CentroidMean, Duration).
+- **camu.random**: strategia **urn** (`loadmess 2` sul menu first/random/urn). Nei modi periodici ogni tick fa una nuova scelta fra i candidati.
+- **Trigger** (`camu.triggermode` + filtro di movimento di `camu.random.filter`): Bow = ripetizioni ammesse, un grano per ogni nuovo target; Fence = niente ripetizioni dello stesso grano e muto se il più vicino non è cambiato; Beat = metro con periodo assoluto; BeatMove = metro, niente ripetizioni, muto se non è arrivato un nuovo target dall'ultimo grano; Loop = periodo = durata del grano (`period 0 1`); LoopMove = come Loop con le regole di BeatMove. Il mute non ferma il periodo.
+- **Chance**: `random 10001` ≥ Chance × 100 → grano muto (a 100 % resta 1 probabilità su 10001 di mute, come nell'originale). Mute finale = Chance OR movimento OR mute/solo della voce.
+- **NavigationQuantize** è uno `speedlim` sul flusso del target (al massimo un nuovo target per valore ritmico), non una quantizzazione dei tick di Beat: Period/Sync e Navigation Quantize sono indipendenti. Questo risponde a §8.7 dalla patch; il render di conferma in SKataRT resta da fare.
+- **Variazioni**: `TranspVar` → `resamplingvar` = Var % × 0.24 (100 % = ±24 st, non "% della trasposizione"); `GainVar` → `levelvar` = Var % × 0.3 (100 % = ±30 dB); `FiltFreqVar`, `FiltQVar`, `EnvDurationVar`, `TrigBeatPeriodVar` sono variazioni relative (0…1).
+- `FiltType` → `filtermode` di mubu.concat~ con `zl lookup 0 2 8 3 6 9 1` (off, Lowcut, Lowshelf, Bell, Notch, Highshelf, Highcut).
+- `EnvLink` collega i valori di Attack e Release nell'interfaccia (non è DSP): va nella Milestone 7.
+
+Scelte provvisorie di Claude, da tarare (§7.2–7.3):
+- Radius = Neighbors = 0 → un solo candidato, il più vicino (ipotesi di §8.6). Radius > 0 senza grani nel raggio → nessun trigger.
+- Pesi applicati come Σ w·Δ² (in XY i pesi valgono 1, la differenza conta solo in Live Audio).
+- Variazioni casuali uniformi in ±Var.
+- `@positionvar 3`: inizio del grano spostato a caso di ±3 ms.
+- Curva esponenziale (1 − e^(−k·x)) / (1 − e^(−k)) con k = 5 × curva; rilascio specchiato.
+- Biquad del cookbook di R. Bristow-Johnson per i sei tipi; shelving con Q.
+- Polifonia 16: se tutte le voci suonano si ruba la più vecchia, senza dissolvenza.
+- Reverse: il grano legge all'indietro lo stesso tratto di sorgente che leggerebbe in avanti.
+- **Da misurare con priorità**: `Transp` va a `resampling` senza conversione, mentre `maxresampling 2400` fa pensare a centesimi. Il plugin usa semitoni (come dice l'interfaccia); verificare in SKataRT che +12 suoni davvero un'ottava sopra.
+- Uscita del motore: un bus stereo per voce del corpus; finché non c'è il VBAP (Milestone 6) il plugin li somma sui canali 1–2.
 
 ### 3.4 Letture e decisioni della Milestone 5 (2026-12-21)
 Lette nelle sottopatch `LiveAudioWindow`, `p LiveAudioInput~`, `p EnvFollower`, `p calibrate`, `p scale` e `p Mode` di `SKataRT.amxd` (1.8.1):
