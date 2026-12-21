@@ -6,13 +6,15 @@
 // Thread audio: process() non alloca, non blocca e non fa I/O. Il corpus arriva già preparato
 // (PreparedCorpus, costruito su un thread di lavoro) attraverso CorpusExchange.
 //
-// Uscita: un bus stereo per ciascuna delle 8 voci del corpus (come gli 8 Skat.ConcatPan~ di SKataRT);
-// la spazializzazione (Pan, Width, Spread, VBAP) arriva nella Milestone 6.
+// Uscita: senza GrainSink, un bus stereo per ciascuna delle 8 voci del corpus (come gli 8 Skat.ConcatPan~
+// di SKataRT). Con un GrainSink (Milestone 6, spatial::Spatializer) ogni grano va al sink separatamente,
+// con il suo posto di polifonia, e i bus delle voci restano vuoti.
 
 #include "cs/live/LiveTarget.h"
 #include "cs/synth/Biquad.h"
 #include "cs/synth/Envelope.h"
 #include "cs/synth/GrainCorpus.h"
+#include "cs/synth/GrainSink.h"
 #include "cs/synth/Knn.h"
 #include "cs/synth/Random.h"
 #include "cs/synth/SynthParams.h"
@@ -119,6 +121,8 @@ public:
 
     void prepare(double sampleRate, int maxBlockSize); // alloca
     void setSeed(std::uint64_t seed) noexcept { rng_.setSeed(seed); }
+    // Destinazione dei grani (nullptr = bus stereo per voce). Da impostare prima di prepare() o a motore fermo.
+    void setSink(GrainSink* sink) noexcept { sink_ = sink; }
 
     // Thread audio: target dell'analisi live (Milestone 5), da chiamare prima di process().
     // Con target.active il kNN usa questo target al posto di NavigationX/Y; ogni nuova sequence
@@ -172,6 +176,8 @@ private:
     double sampleRate_ = 48000.0;
     int maxBlock_ = 0;
     std::vector<std::vector<float>> buses_;
+    std::vector<float> grainL_, grainR_; // audio di un grano per il sink
+    GrainSink* sink_ = nullptr;
     std::array<GrainPlayer, kPolyphony> players_ {};
     Random rng_;
     PreparedCorpus* corpus_ = nullptr;
