@@ -16,12 +16,10 @@ const juce::Identifier ConcatSynthProcessor::kVersionId { "stateVersion" };
 ConcatSynthProcessor::ConcatSynthProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
-                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+                         // 8 canali discreti: il layout dello Speaker Setup usa i primi 2, 4 o 8 (§5).
+                         .withOutput("Output", juce::AudioChannelSet::discreteChannels(8), true)),
       apvts(*this, nullptr, kStateId, createParameterLayout())
 {
-    directEnable = apvts.getRawParameterValue("OutputDirectEnable");
-    directGainDb = apvts.getRawParameterValue("OutputDirect");
-    jassert(directEnable != nullptr && directGainDb != nullptr);
     for (const auto& id : synthReader.ids())
     {
         auto* ptr = apvts.getRawParameterValue(id);
@@ -29,6 +27,14 @@ ConcatSynthProcessor::ConcatSynthProcessor()
         synthParamPtrs.push_back(ptr);
     }
     synthValues.assign(synthParamPtrs.size(), 0.0f);
+    for (const auto& id : outputReader.ids())
+    {
+        auto* ptr = apvts.getRawParameterValue(id);
+        jassert(ptr != nullptr);
+        outputParamPtrs.push_back(ptr);
+    }
+    outputValues.assign(outputParamPtrs.size(), 0.0f);
+    engine.setSink(&spatializer);
     ensureCorpusNode();
 }
 
@@ -59,11 +65,9 @@ void ConcatSynthProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     synthMaxBlock = juce::jmax(64, samplesPerBlock);
     engine.prepare(sampleRate, synthMaxBlock);
     engine.setSeed(synthSeed);
-    synthMix.setSize(2, synthMaxBlock);
-
-    directGain.reset(sampleRate, 0.02); // rampa di 20 ms contro i click
-    const bool on = directEnable->load() >= 0.5f;
-    directGain.setCurrentAndTargetValue(on ? dbToGain(directGainDb->load()) : 0.0f);
+    spatializer.prepare(sampleRate, synthMaxBlock);
+    spatializer.setModulationSeed(synthSeed ^ 0xA5A5A5A5ull);
+    inputCopy.setSize(2, synthMaxBlock);
 }
 
 bool ConcatSynthProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -77,48 +81,8 @@ bool ConcatSynthProcessor::isBusesLayoutSupported(const BusesLayout& layouts) co
     return n == 2 || n == 4 || n == 8;
 }
 
-void ConcatSynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void ConcatSynthProcessor::readHostTime(synth::HostTime& host) noexcept
 {
-    juce::ScopedNoDenormals noDenormals;
-    juce::ignoreUnused(midi);
-
-    const int numIn = getTotalNumInputChannels();
-    const int numOut = getTotalNumOutputChannels();
-    const int numSamples = buffer.getNumSamples();
-
-    // Direct: l'ingresso stereo passa ai primi due canali di uscita (§2.9).
-    const bool on = directEnable->load(std::memory_order_relaxed) >= 0.5f;
-    directGain.setTargetValue(on ? dbToGain(directGainDb->load(std::memory_order_relaxed)) : 0.0f);
-
-    const float g0 = directGain.getCurrentValue();
-    directGain.skip(numSamples);
-    const float g1 = directGain.getCurrentValue();
-
-    const int directCh = juce::jmin(numIn, numOut, 2);
-    for (int ch = 0; ch < directCh; ++ch)
-    {
-        if (juce::exactlyEqual(g0, g1))
-            buffer.applyGain(ch, 0, numSamples, g1);
-        else
-            buffer.applyGainRamp(ch, 0, numSamples, g0, g1);
-    }
-
-    for (int ch = directCh; ch < numOut; ++ch)
-        buffer.clear(ch, 0, numSamples);
-
-    renderGrains(buffer, numSamples);
-}
-
-void ConcatSynthProcessor::renderGrains(juce::AudioBuffer<float>& buffer, int numSamples) noexcept
-{
-    if (synthMaxBlock <= 0 || buffer.getNumChannels() < 2)
-        return;
-
-    for (size_t i = 0; i < synthParamPtrs.size(); ++i)
-        synthValues[i] = synthParamPtrs[i]->load(std::memory_order_relaxed);
-    synthReader.read(synthValues.data(), synthParams);
-
-    synth::HostTime host;
     if (auto* ph = getPlayHead())
         if (const auto pos = ph->getPosition())
         {
@@ -131,21 +95,58 @@ void ConcatSynthProcessor::renderGrains(juce::AudioBuffer<float>& buffer, int nu
                 host.ppqAtBlockStart = *ppq;
             }
         }
+}
 
+void ConcatSynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    juce::ignoreUnused(midi);
+
+    const int numIn = juce::jmin(getTotalNumInputChannels(), buffer.getNumChannels());
+    const int numOut = juce::jmin(getTotalNumOutputChannels(), buffer.getNumChannels(), spatial::kMaxSpeakers);
+    const int numSamples = buffer.getNumSamples();
+    if (synthMaxBlock <= 0)
+    {
+        buffer.clear();
+        return;
+    }
+
+    for (size_t i = 0; i < synthParamPtrs.size(); ++i)
+        synthValues[i] = synthParamPtrs[i]->load(std::memory_order_relaxed);
+    synthReader.read(synthValues.data(), synthParams);
+    for (size_t i = 0; i < outputParamPtrs.size(); ++i)
+        outputValues[i] = outputParamPtrs[i]->load(std::memory_order_relaxed);
+    outputReader.read(outputValues.data(), outputParams);
+
+    synth::HostTime host;
+    readHostTime(host);
     auto* corpus = corpusExchange.acquire();
     const double samplesPerBeat = getSampleRate() * 60.0 / juce::jmax(1.0, host.bpm);
 
-    // Uscita provvisoria: somma stereo degli 8 bus delle voci sui canali 1-2 (VBAP nella Milestone 6).
+    // A pezzi di synthMaxBlock: ingresso copiato, uscita azzerata, poi Direct (nona voce) e grani nel panner.
+    std::array<float*, spatial::kMaxSpeakers> out {};
     for (int start = 0; start < numSamples; start += synthMaxBlock)
     {
         const int n = juce::jmin(synthMaxBlock, numSamples - start);
-        host.ppqAtBlockStart += start > 0 ? double(synthMaxBlock) / samplesPerBeat : 0.0;
+        if (start > 0)
+            host.ppqAtBlockStart += double(synthMaxBlock) / samplesPerBeat;
+
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            if (numIn > 0)
+                inputCopy.copyFrom(ch, 0, buffer, juce::jmin(ch, numIn - 1), start, n);
+            else
+                inputCopy.clear(ch, 0, n);
+        }
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            buffer.clear(ch, start, n);
+        for (int ch = 0; ch < numOut; ++ch)
+            out[size_t(ch)] = buffer.getWritePointer(ch, start);
+
+        spatializer.beginBlock(outputParams, host.playing, out.data(), numOut, n);
+        spatializer.mixDirect(inputCopy.getReadPointer(0), inputCopy.getReadPointer(1));
         engine.process(corpus, synthParams, host, n);
-        synthMix.clear(0, n);
-        synthMix.clear(1, n);
-        engine.mixToStereo(synthMix.getWritePointer(0), synthMix.getWritePointer(1), n);
-        buffer.addFrom(0, start, synthMix, 0, 0, n);
-        buffer.addFrom(1, start, synthMix, 1, 0, n);
+        spatializer.endBlock();
     }
 }
 
