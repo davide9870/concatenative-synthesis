@@ -3,13 +3,16 @@ target_sources(cs_tests PRIVATE
     AllocationCounter.cpp
     CoreParametersTests.cpp
     ProcessorTests.cpp
+    SynthKnnTests.cpp
+    SynthEngineTests.cpp
+    SynthProcessorTests.cpp
 )
 target_link_libraries(cs_tests PRIVATE cs_plugin_shared Catch2::Catch2WithMain)
 
 include(Catch)
 catch_discover_tests(cs_tests)
 # I test confrontano valori float esatti di proposito (silenzio, valori dei menu).
-set_source_files_properties(CoreParametersTests.cpp ProcessorTests.cpp PROPERTIES
+set_source_files_properties(CoreParametersTests.cpp ProcessorTests.cpp SynthKnnTests.cpp SynthEngineTests.cpp SynthProcessorTests.cpp PROPERTIES
     COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-float-equal>")
 
 # Milestone 2: corpus, segmentazione e descrittori

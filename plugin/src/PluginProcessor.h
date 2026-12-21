@@ -4,12 +4,17 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "cs/synth/GrainEngine.h"
+#include "cs/synth/SynthParams.h"
+
 #include <atomic>
+#include <memory>
+#include <vector>
 
 namespace cs
 {
 
-// Milestone 1: scheletro. Parametri e stato completi; l'audio fa solo il passaggio Direct.
+// Milestone 1: parametri, stato e passaggio Direct. Milestone 4: motore dei grani (uscita stereo provvisoria).
 class ConcatSynthProcessor final : public juce::AudioProcessor
 {
 public:
@@ -48,6 +53,13 @@ public:
     // Corpus: importazione, segmentazione e analisi su thread di lavoro (Milestone 2).
     CorpusManager& getCorpusManager() noexcept { return corpusManager; }
 
+    // Thread dei messaggi: nuovo corpus per il motore dei grani (nullptr = vuoto).
+    // La conversione dal corpus della Milestone 2 avviene prima, su un thread di lavoro.
+    void setSynthCorpus(std::unique_ptr<synth::PreparedCorpus> corpus) { corpusExchange.publish(std::move(corpus)); }
+    // Seme del generatore casuale del motore (render ripetibili). Chiamare prima di prepareToPlay o a motore fermo.
+    void setSynthSeed(std::uint64_t seed) noexcept { synthSeed = seed; }
+    const synth::GrainEngine& getGrainEngine() const noexcept { return engine; }
+
     static const juce::Identifier kStateId;
     static const juce::Identifier kCorpusId;
     static const juce::Identifier kVoiceId;
@@ -55,6 +67,7 @@ public:
 
 private:
     void ensureCorpusNode();
+    void renderGrains(juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
     CorpusManager corpusManager;
@@ -62,6 +75,17 @@ private:
     std::atomic<float>* directEnable = nullptr;
     std::atomic<float>* directGainDb = nullptr;
     juce::SmoothedValue<float> directGain;
+
+    // Motore dei grani (Milestone 4)
+    synth::GrainEngine engine;
+    synth::CorpusExchange corpusExchange;
+    synth::SynthParamReader synthReader;
+    std::vector<std::atomic<float>*> synthParamPtrs;
+    std::vector<float> synthValues;
+    synth::SynthParams synthParams;
+    std::uint64_t synthSeed = 0x5EED;
+    int synthMaxBlock = 0;
+    juce::AudioBuffer<float> synthMix;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ConcatSynthProcessor)
 };
