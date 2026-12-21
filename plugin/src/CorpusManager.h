@@ -42,6 +42,8 @@ public:
                       const analysis::AnalysisSettings& analysis = {});
     void analyzeAll(const analysis::SegmentationSettings& settings,
                     const analysis::AnalysisSettings& analysis = {});
+    // EditStore: valori di un grano (indice nella voce), vedi Corpus::editUnit.
+    void editUnit(int voice, int index, const UnitEdit& edit, bool snapToZero);
     void clearVoice(int voice);
     void clearAll();
     void readVoiceJson(int voice, const juce::File& jsonFile);

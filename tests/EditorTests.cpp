@@ -141,11 +141,9 @@ TEST_CASE_METHOD(JuceFixture, "UI: ogni parametro previsto ha un controllo", "[u
     cs::ui::PluginEditor editor(p);
     const auto& bound = editor.getContext().boundIds;
 
-    // Non ancora nell'interfaccia: viste Analyze ed Edit (PR successiva, con il CorpusManager della M2),
-    // parametri nascosti anche in SKataRT, seme dello Scatter (solo automazione/stato).
+    // Esclusi: parametri nascosti anche in SKataRT, seme dello Scatter (solo automazione/stato).
     auto excluded = [](const cs::ParamSpec& s) {
-        return s.group == "Analyze" || s.group == "Edit" || s.id == "LiveDownsampling" || s.id == "ScatterSeed"
-               || s.id == "ScatterSeedFixed";
+        return s.id == "LiveDownsampling" || s.id == "ScatterSeed" || s.id == "ScatterSeedFixed";
     };
     int checked = 0;
     for (const auto& s : cs::allParams())

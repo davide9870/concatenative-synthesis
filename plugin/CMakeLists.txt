@@ -18,6 +18,7 @@ target_sources(cs_plugin_shared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Widgets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/UiCommands.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Views.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/CorpusViews.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Sections.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/SpeakerSetup.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/CorpusManager.cpp

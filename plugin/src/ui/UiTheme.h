@@ -56,6 +56,9 @@ public:
     void drawButtonText(juce::Graphics&, juce::TextButton&, bool over, bool down) override;
     juce::Font getTextButtonFont(juce::TextButton&, int) override;
 
+    void drawTableHeaderBackground(juce::Graphics&, juce::TableHeaderComponent&) override;
+    void drawTableHeaderColumn(juce::Graphics&, juce::TableHeaderComponent&, const juce::String& name, int id, int w,
+                               int h, bool over, bool down, int flags) override;
     void drawComboBox(juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
     juce::Font getComboBoxFont(juce::ComboBox&) override;
     void positionComboBoxText(juce::ComboBox&, juce::Label&) override;

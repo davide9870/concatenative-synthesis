@@ -35,8 +35,19 @@ const std::vector<std::string>& resetGroupIds(ResetGroup g)
                                                       "OutputWidth", "OutputWidthVar", "OutputSpread",
                                                       "OutputSpreadVar", "OutputVarRate", "OutputVarRateVar",
                                                       "OutputDistance", "OutputScatter", "OutputScatterDistribution" };
+    static const std::vector<std::string> chop = { "ChopSegmentDuration", "ChopOffsetThreshold", "ChopQuantize" };
+    static const std::vector<std::string> gate = { "GateOnsetThreshold", "GateOffsetThreshold", "GateDurationThreshold",
+                                                    "GateMinimumOnsetInterval", "GateMaximumSegmentDuration" };
+    static const std::vector<std::string> onset = { "OnsetOnsetThreshold", "OnsetMedianFilterSize",
+                                                     "OnsetOffsetThreshold", "OnsetDurationThreshold",
+                                                     "OnsetMinimumOnsetInterval", "OnsetMaximumSegmentDuration",
+                                                     "OnsetMarkStartOfBuffer", "OnsetDetectionCalculationMode",
+                                                     "OnsetPreset" };
     switch (g)
     {
+        case ResetGroup::Chop: return chop;
+        case ResetGroup::Gate: return gate;
+        case ResetGroup::Onset: return onset;
         case ResetGroup::Voices: return voices;
         case ResetGroup::Navigation: return navigation;
         case ResetGroup::NavigationDescr: return descr;

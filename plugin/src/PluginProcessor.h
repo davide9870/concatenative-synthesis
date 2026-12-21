@@ -11,6 +11,7 @@
 #include "cs/spatial/OutputParams.h"
 #include "cs/spatial/Spatializer.h"
 #include "cs/synth/GrainEngine.h"
+#include "cs/synth/MonitorPlayer.h"
 #include "cs/synth/SynthParams.h"
 
 #include <array>
@@ -103,6 +104,8 @@ public:
     float takeInputPeak(int channel) noexcept { return inputPeak[size_t(channel & 1)].exchange(0.0f, std::memory_order_relaxed); }
     double getHostBpm() const noexcept { return hostBpm.load(std::memory_order_relaxed); }
     int getLastPlayedUnit() const noexcept { return lastPlayedUnit.load(std::memory_order_relaxed); }
+    // Ascolto del grano selezionato nella vista Edit, sulle uscite 1-2 (dopo il panner).
+    synth::MonitorPlayer& getMonitor() noexcept { return monitor; }
 
     static const juce::Identifier kStateId;
     static const juce::Identifier kCorpusId;
@@ -167,6 +170,7 @@ private:
     std::array<std::atomic<float>, 2> inputPeak {};
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<int> lastPlayedUnit { -1 };
+    synth::MonitorPlayer monitor;
     std::int64_t lastEventSeen = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ConcatSynthProcessor)
