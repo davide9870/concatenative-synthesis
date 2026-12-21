@@ -12,6 +12,9 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
+    # macOS non è bloccante: i runner arm64 di GitHub a volte restano in coda e il job viene annullato.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
