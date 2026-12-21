@@ -69,6 +69,7 @@ void ConcatSynthProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     spatializer.prepare(sampleRate, synthMaxBlock);
     spatializer.setModulationSeed(synthSeed ^ 0xA5A5A5A5ull);
     inputCopy.setSize(2, synthMaxBlock);
+    corpusManager.setWorkingSampleRate(sampleRate); // i file del corpus seguono la frequenza dell'host
 }
 
 bool ConcatSynthProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -200,7 +201,9 @@ juce::AudioProcessorEditor* ConcatSynthProcessor::createEditor()
 
 void ConcatSynthProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
-    const auto state = apvts.copyState();
+    auto state = apvts.copyState();
+    auto corpusNode = state.getChildWithName(kCorpusId);
+    corpusManager.writeState(corpusNode);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
 }
@@ -215,6 +218,7 @@ void ConcatSynthProcessor::setStateInformation(const void* data, int sizeInBytes
     // Versioni future: qui si migrano gli stati più vecchi (tree[kVersionId] < kStateVersion).
     apvts.replaceState(tree);
     ensureCorpusNode();
+    corpusManager.readState(getCorpusState());
 }
 
 } // namespace cs
