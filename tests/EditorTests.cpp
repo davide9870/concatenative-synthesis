@@ -309,6 +309,15 @@ TEST_CASE_METHOD(JuceFixture, "UI: immagini delle viste (CS_UI_SNAPSHOT_DIR)", "
     content.tickAll(0.0f);
     snapshot(content, "play-xy");
 
+    setReal(p, "NavigationXRangeMin", 20.0f);
+    setReal(p, "NavigationXRangeMax", 70.0f);
+    setReal(p, "NavigationYRangeMax", 80.0f);
+    content.tickAll(0.0f);
+    snapshot(content, "play-range");
+    setReal(p, "NavigationXRangeMin", 0.0f);
+    setReal(p, "NavigationXRangeMax", 100.0f);
+    setReal(p, "NavigationYRangeMax", 100.0f);
+
     setReal(p, "ControlMode", 1.0f);
     setReal(p, "SpeakerLayout", 0.0f);
     content.tickAll(0.0f);
