@@ -189,6 +189,20 @@ Scelte provvisorie di Claude, da tarare su `spat5.pan~` (§7.4):
 
 Da misurare in SKataRT (§7.4): guadagni per cassa in Stereo, 4.0 e 8 canali al variare di Pan, Width, Spread (tipo di panning di `spat5.pan~`, comportamento fuori dall'arco delle casse, unità di spread/omni), conferma di Pan × 180° e Width × 0.9°.
 
+### 3.5 Milestone 7: interfaccia, scelte provvisorie (2026-12-21)
+Codice in `plugin/src/ui/` (LookAndFeel, controlli collegati all'APVTS, pannelli con le coordinate dell'artboard A) e `plugin/src/PluginEditor.*`. Prima parte (PR 6): finestra completa con vista Play e Speaker Setup; le viste Analyze ed Edit e il display Descriptor Analysis si collegano dopo l'unione delle PR di M2 e M5.
+- **Finestra**: contenuto fisso a 1520 × 652 con trasformazione di scala; menu "%" nella barra per 100/125/150 % e angolo trascinabile fino a 150 %. Scala e tooltip salvati nello stato (`uiScale`, `uiTooltips`, non sono parametri).
+- **Font**: Inter 4.1 (SIL OFL) con le cifre tabulari applicate al font (`tnum` congelato, sottoinsieme latino), rinominato "Inter Tab", in `plugin/resources/fonts/`.
+- **Barra del device**: il pallino arancione è solo un indicatore (il bypass è quello dell'host). Le tre icone sono: scala, aiuto (tooltip con i testi d'aiuto, corretti come in §8.1) e menu con "Reset all parameters" (lo Speaker Setup resta com'è).
+- **Testo dei valori**: stile Live, tre cifre significative ("926 ms", "73.7 ms", "1.00 kHz", "1.25 s"), dB con un decimale, st con due, pan delle voci C/L/R. Doppio clic per scrivere il valore (accetta "1.2k", "1.5 s", "R50").
+- **R**: riportano ai default i valori della sezione ma non gli interruttori on/off (Filter, Direct, Descriptor Analysis) né lo Speaker Setup. R dell'inviluppo comprende Reverse, che sta nello stesso pannello.
+- **Q** (Period, Attack/Release, VarRate): valore ritmico più vicino al tempo dell'host, con la stessa regola di `PanModulator::quantizeVarRateMs`.
+- **L** (`EnvLink`): solo interfaccia (§3.3); muovere Attack porta Release allo stesso valore e viceversa.
+- **Vista Play**: posizione = colonna riportata fra minimo e massimo (inversa di `scale -1. 1. min max`); raggio del cerchio = Radius × 0.04 × deviazione standard di ciascun asse; Size da 2.5 a 14 px; Color con una scala blu → viola → verde → rosso presa dalla bozza (la colormap di `mubu.view` va confrontata in M8). Il trascinamento muove `NavigationX/Y` solo in XY Control; un anello bianco segna l'ultimo grano suonato.
+- **Uscita**: Distance, Scatter e Uniform/Gauss (non disegnati nelle bozze) stanno fra VarRate e i meter, con la stessa cella dei knob di Output; Pan, Width, Spread e VarRate restano equidistanti. Il menu Speakers usa nomi brevi (Stereo, 4.0, 8.0 C, 8.0 L/R, 8.0 circ., 7.0+Cb).
+- **Meter**: per canale dal panner; per voce (due barre L/R accanto al nome) dal picco dei grani di ciascuna voce; ingresso secondo L/R/LR. Scala −60…0 dB, caduta 20 dB/s.
+- **Senza controllo** (come in SKataRT, o in attesa della PR successiva): `LiveDownsampling`, `ScatterSeed`, `ScatterSeedFixed`, parametri delle viste Analyze ed Edit.
+
 ## 4. Interfaccia (seguire l'artboard A)
 
 Finestra unica di circa 1520 × 652 px, stile Ableton Live scuro: barra del device con pallino di accensione, pannelli con bordo nero, knob ad arco arancione (blu per Duration, Width, Spread, Chance), riquadri di variazione sotto i knob, pulsanti piccoli circolari **R**, **Q**, **L**.

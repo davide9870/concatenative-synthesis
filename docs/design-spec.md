@@ -49,4 +49,7 @@ Valori esatti delle bozze (artboard A). Le immagini in `design/` mostrano il ris
 - **Speaker Setup**: finestra modale di 1100 × 640 px con layout, varianti 8.0, tabella e vista dall'alto 430 × 430 px.
 
 ## Riferimento visivo
-Le immagini PNG in `design/` (esportate dalla tela) valgono come riferimento di aspetto; i numeri di questo file prevalgono in caso di dubbio. I controlli Distance, Scatter e Uniform/Gauss non sono ancora disegnati nelle bozze: seguire lo stile dei knob di Output.
+Le immagini PNG in `design/` (esportate dalla tela) valgono come riferimento di aspetto; i numeri di questo file prevalgono in caso di dubbio. I controlli Distance, Scatter e Uniform/Gauss non sono ancora disegnati nelle bozze: seguire lo stile dei knob di Output (posizione scelta in M7: fra VarRate e i meter, vedi §3.5 del prompt).
+
+## Implementazione (Milestone 7)
+Le coordinate dei pannelli e dei controlli sono in `plugin/src/ui/Sections.cpp`, misurate sulle bozze a scala 1×. Le immagini di controllo si generano con `CS_UI_SNAPSHOT_DIR=<cartella> cs_tests "[snapshot]"` (PNG a 2×).
