@@ -55,6 +55,12 @@ struct AnalysisSettings
     double highBandLowHz = 5000.0, highBandHighHz = 10000.0;
     int flatnessLowBin = 35, flatnessHighBin = 200;
 
+    // Media per segmento (§3.2). false = media semplice di tutti i frame, come `chop.mean` di SKataRT.
+    // true = statistica robusta: esclude i frame sotto (massimo del segmento - robustDropDb), pitch dai
+    // soli frame periodici (mediana), medie spettrali pesate con l'energia, Loudness dall'energia media.
+    bool robustStats = false;
+    double robustDropDb = 30.0;
+
     // Finestra, hop e FFT dai parametri del plugin (AnalyzeWinSize, AnalyzeHopSize,
     // AnalyzeHopSizeNone, AnalyzeFftSize). get(id) restituisce l'indice della voce del menu.
     static AnalysisSettings fromParams(const std::function<float(std::string_view)>& get);
@@ -106,6 +112,11 @@ using ProgressFn = std::function<void(double)>; // 0..1
 // i campioni oltre la fine valgono zero. Restituisce una matrice vuota se abort diventa true.
 FrameMatrix analyzeFrames(const std::vector<float>& mono, double sampleRate, const AnalysisSettings& settings,
                           const ProgressFn& progress = {}, const std::atomic<bool>* abort = nullptr);
+
+// Solo la colonna Loudness (le altre restano a zero), per finestre corte usate nel rilevamento
+// degli onset: costa una frazione dell'analisi completa.
+FrameMatrix analyzeLoudness(const std::vector<float>& mono, double sampleRate, int winSize, int hopSize,
+                            bool timeAtCentre, double floorDb = -120.0);
 
 // Mix mono (media dei canali), come ingresso dell'analisi.
 std::vector<float> mixToMono(const std::vector<std::vector<float>>& channels);

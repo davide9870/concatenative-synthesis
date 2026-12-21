@@ -136,6 +136,7 @@ int analyzeCommand(const juce::StringArray& args)
         if (!hopSet) base.hopSize = fromSet.hopSize;
         if (!hopNoneSet) base.hopSizeNone = fromSet.hopSizeNone;
         if (!fftSet) base.fftSize = fromSet.fftSize;
+        base.robustStats = fromSet.robustStats;
     }
 
     // File d'ingresso (le cartelle si espandono come AnalyzeLoadFolder).

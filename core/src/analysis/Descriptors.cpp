@@ -32,6 +32,7 @@ AnalysisSettings AnalysisSettings::fromParams(const std::function<float(std::str
     a.hopSize = choiceValue("AnalyzeHopSize");
     a.hopSizeNone = choiceValue("AnalyzeHopSizeNone");
     a.fftSize = choiceValue("AnalyzeFftSize");
+    a.robustStats = get("UnitDescriptorStat") >= 0.5f;
     return a;
 }
 
@@ -313,6 +314,31 @@ FrameMatrix analyzeFrames(const std::vector<float>& mono, double sampleRate, con
     }
     if (progress)
         progress(1.0);
+    return m;
+}
+
+FrameMatrix analyzeLoudness(const std::vector<float>& mono, double sampleRate, int winSize, int hopSize,
+                            bool timeAtCentre, double floorDb)
+{
+    FrameMatrix m;
+    m.sampleRate = sampleRate;
+    m.hopSize = hopSize;
+    m.winSize = winSize;
+    m.timeAtCentre = timeAtCentre;
+    const long long len = (long long)mono.size();
+    const long long hop = std::max(1, hopSize);
+    const long long numFrames = std::max(1LL, (len + hop - 1) / hop);
+    m.data.assign(size_t(numFrames) * kNumFrameCols, 0.0f);
+    for (long long f = 0; f < numFrames; ++f)
+    {
+        const long long start = f * hop;
+        const long long end = std::min(len, start + winSize);
+        double e = 0.0;
+        for (long long i = start; i < end; ++i)
+            e += double(mono[size_t(i)]) * mono[size_t(i)];
+        e /= winSize;
+        m.data[size_t(f) * kNumFrameCols + kFrameLoudness] = float(e > 0.0 ? std::max(floorDb, 10.0 * std::log10(e)) : floorDb);
+    }
     return m;
 }
 

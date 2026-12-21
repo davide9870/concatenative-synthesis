@@ -213,6 +213,24 @@ std::vector<ParamSpec> build()
         p.automatable = false;
         add(std::move(p));
     };
+    // Estensioni di segmentazione (§3.2), attive di default per decisione di Davide (2026-12-21):
+    // Standard + Off + pre-roll 0 ripristinano il comportamento di SKataRT.
+    addAnalysisFft(choice("OnsetDetectionWindow", "Onset Detection Window", gA, { "Standard", "256", "512", "1024" }, 2,
+                          "Extension (not in SKataRT). Standard: onsets are detected on the analysis frames, as in SKataRT. Otherwise a separate short-window loudness is used, so onsets land closer to the real attack."));
+    addAnalysisFft(boolp("OnsetRefinement", "Onset Refinement", gA, true,
+                         "Extension (not in SKataRT). Refine each onset time inside the analysis window using the time-domain energy envelope."));
+    addAnalysisFft(choice("GateDetectionWindow", "Gate Detection Window", gA, { "Standard", "256", "512", "1024" }, 2,
+                          "Extension (not in SKataRT). Standard: the gate works on the analysis frames, as in SKataRT. Otherwise a separate short-window loudness is used."));
+    addAnalysisFft(boolp("GateRefinement", "Gate Refinement", gA, true,
+                         "Extension (not in SKataRT). Refine the gate opening time inside the analysis window using the time-domain energy envelope."));
+    addAnalysisFft(choice("UnitDescriptorStat", "Grain Descriptor Statistic", gA, { "Mean", "Robust" }, 0,
+                          "Extension (not in SKataRT). Mean: plain mean of all analysis frames in the grain, as in SKataRT. Robust: ignores near-silent frames, takes the pitch from periodic frames only (median) and weights spectral means by energy."));
+    {
+        auto pr = flt("SegmentPreRoll", "Segment Pre-roll", gA, 0.0f, 20.0f, 3.0f, "ms",
+                      "Extension (not in SKataRT). Segments start this much before the refined onset/gate time, so the attack is not cut. Only used with refinement on.");
+        pr.automatable = false;
+        add(std::move(pr));
+    }
     addAnalysisFft(choice("AnalyzeWinSize", "Analysis Window Size", gA, { "512", "1024", "2048", "4096", "8192" }, 2,
                           "Analysis window size in samples (SKataRT: 2048). Applies to the next analysis."));
     addAnalysisFft(choice("AnalyzeHopSize", "Analysis Hop Size", gA, { "32", "64", "128", "256", "512", "1024" }, 2,

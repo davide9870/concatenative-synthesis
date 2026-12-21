@@ -461,3 +461,153 @@ TEST_CASE("Parametri FFT dell'analisi: default di SKataRT e lettura dal menu", "
     CHECK(c.hopSize == 256);
     CHECK(c.fftSize == 4096);
 }
+
+namespace
+{
+// Quattro note con attacco secco (o morbido di riseMs), 150 ms di silenzio fra l'una e l'altra.
+std::vector<float> attackSignal(double riseMs, std::vector<double>& attacks)
+{
+    std::vector<float> x = silence(0.3);
+    for (int k = 0; k < 4; ++k)
+    {
+        attacks.push_back(durationMs(x));
+        auto n = sine(220.0 * std::pow(1.25, k), 0.4, 0.5);
+        for (size_t i = 0; i < n.size(); ++i)
+        {
+            const double t = double(i) / kSr;
+            const double rise = riseMs > 0.0 ? std::min(1.0, t * 1000.0 / riseMs) : 1.0;
+            n[i] *= float(rise * std::exp(-t / 0.15));
+        }
+        append(x, n);
+        append(x, silence(0.15));
+    }
+    const auto floorNoise = noise(double(x.size()) / kSr, 0.0005, 5);
+    for (size_t i = 0; i < x.size(); ++i)
+        x[i] += floorNoise[i];
+    return x;
+}
+
+SignalContext contextFor(const std::vector<float>& x)
+{
+    SignalContext c;
+    c.mono = &x;
+    c.sampleRate = kSr;
+    return c;
+}
+} // namespace
+
+TEST_CASE("Onset: finestra corta e affinamento portano l'istante sull'attacco", "[analysis][onset-refine]")
+{
+    for (double rise : { 0.0, 30.0 })
+    {
+        INFO("attacco morbido di " << rise << " ms");
+        std::vector<double> attacks;
+        const auto x = attackSignal(rise, attacks);
+        const auto sig = contextFor(x);
+
+        SegmentationSettings s;
+        s.mode = SegmentationMode::Onset;
+        s.onset.startIsOnset = false;
+        const auto fm = analyzeFrames(x, kSr, s.analysisSettings());
+
+        // SKataRT: nessuna estensione, anticipo di circa una finestra.
+        s.onset.detectionWindow = 0;
+        s.onset.refine = false;
+        s.preRollMs = 0.0;
+        auto seg = segmentFile(s, fm, durationMs(x), &sig);
+        REQUIRE(seg.size() == 4);
+        for (size_t k = 0; k < 4; ++k)
+            CHECK(attacks[k] - seg[k].startMs > 35.0);
+
+        // Solo finestra corta: anticipo di circa una finestra corta.
+        s.onset.detectionWindow = 512;
+        seg = segmentFile(s, fm, durationMs(x), &sig);
+        REQUIRE(seg.size() == 4);
+        for (size_t k = 0; k < 4; ++k)
+            CHECK(std::abs(attacks[k] - seg[k].startMs) < 15.0);
+
+        // Entrambe: l'errore è di pochi ms; il pre-roll sposta l'istante indietro di quanto richiesto.
+        s.onset.refine = true;
+        seg = segmentFile(s, fm, durationMs(x), &sig);
+        REQUIRE(seg.size() == 4);
+        std::vector<double> noRoll;
+        for (size_t k = 0; k < 4; ++k)
+        {
+            CHECK(std::abs(attacks[k] - seg[k].startMs) < 3.0);
+            noRoll.push_back(seg[k].startMs);
+        }
+        s.preRollMs = 5.0;
+        seg = segmentFile(s, fm, durationMs(x), &sig);
+        REQUIRE(seg.size() == 4);
+        for (size_t k = 0; k < 4; ++k)
+            CHECK(noRoll[k] - seg[k].startMs == Approx(5.0).margin(0.1));
+
+        // Senza segnale le estensioni non si applicano: stessi risultati di SKataRT.
+        s.preRollMs = 0.0;
+        const auto noSig = segmentFile(s, fm, durationMs(x), nullptr);
+        s.onset.detectionWindow = 0;
+        s.onset.refine = false;
+        const auto skatart = segmentFile(s, fm, durationMs(x), nullptr);
+        REQUIRE(noSig.size() == skatart.size());
+        for (size_t k = 0; k < skatart.size(); ++k)
+            CHECK(noSig[k].startMs == skatart[k].startMs);
+    }
+}
+
+TEST_CASE("Gate: finestra corta e affinamento portano l'apertura sull'attacco", "[analysis][onset-refine]")
+{
+    std::vector<double> attacks;
+    const auto x = attackSignal(0.0, attacks);
+    const auto sig = contextFor(x);
+    SegmentationSettings s;
+    s.mode = SegmentationMode::Gate;
+    const auto fm = analyzeFrames(x, kSr, s.analysisSettings());
+
+    s.gate.detectionWindow = 0;
+    s.gate.refine = false;
+    s.preRollMs = 0.0;
+    auto seg = segmentFile(s, fm, durationMs(x), &sig);
+    REQUIRE(seg.size() == 4);
+    CHECK(attacks[0] - seg[0].startMs > 30.0);
+
+    s.gate.detectionWindow = 512;
+    s.gate.refine = true;
+    seg = segmentFile(s, fm, durationMs(x), &sig);
+    REQUIRE(seg.size() == 4);
+    for (size_t k = 0; k < 4; ++k)
+        CHECK(std::abs(attacks[k] - seg[k].startMs) < 3.0);
+}
+
+TEST_CASE("Valori di default delle estensioni di segmentazione", "[analysis][params]")
+{
+    auto defaults = [](std::string_view id) { return cs::findParam(id)->def; };
+    const auto s = SegmentationSettings::fromParams(defaults);
+    CHECK(s.onset.detectionWindow == 512);
+    CHECK(s.onset.refine);
+    CHECK(s.gate.detectionWindow == 512);
+    CHECK(s.gate.refine);
+    CHECK(s.preRollMs == 3.0);
+    CHECK_FALSE(AnalysisSettings::fromParams(defaults).robustStats);
+}
+
+TEST_CASE("Statistica robusta: i frame di silenzio non sporcano le medie del grano", "[analysis][units]")
+{
+    // 100 ms di silenzio e 300 ms di un seno a 440 Hz.
+    std::vector<float> x = silence(0.1);
+    append(x, sine(440.0, 0.3));
+    const auto fm = analyzeFrames(x, kSr, {});
+    const Segment seg { 0.0, 400.0 };
+
+    const auto plain = segmentDescriptors(fm, seg, 0, 0);
+    AnalysisSettings robust;
+    robust.robustStats = true;
+    const auto r = segmentDescriptors(fm, seg, 0, 0, robust);
+
+    CHECK(std::abs(plain[kUnitPitch] - 440.0f) > 20.0f);          // media semplice sporcata dal silenzio
+    CHECK(r[kUnitPitch] == Approx(440.0).epsilon(0.01));
+    CHECK(r[kUnitNoteNumber] == Approx(69.0).margin(0.2));
+    CHECK(r[kUnitPeriodicity] > 0.85f); // i frame a cavallo dell'attacco hanno periodicità più bassa
+    CHECK(r[kUnitBrightness] == Approx(440.0).margin(80.0));
+    // Loudness robusta = energia media del grano (silenzio incluso), più alta della media in dB.
+    CHECK(r[kUnitLoudness] > plain[kUnitLoudness]);
+}

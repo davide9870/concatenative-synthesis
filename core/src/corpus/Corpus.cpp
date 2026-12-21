@@ -74,7 +74,12 @@ bool Corpus::analyzeVoice(int v, const SegmentationSettings& seg, const Analysis
             return false;
 
         const double durMs = 1000.0 * double(file.numSamples()) / sampleRate;
-        const auto segments = segmentFile(seg, frames, durMs);
+        SignalContext sig;
+        sig.mono = &mono;
+        sig.sampleRate = sampleRate;
+        sig.frameTimeAtCentre = as.frameTimeAtCentre;
+        sig.loudnessFloorDb = as.loudnessFloorDb;
+        const auto segments = segmentFile(seg, frames, durMs, &sig);
         for (int si = 0; si < int(segments.size()); ++si)
         {
             CorpusUnit u;
@@ -85,7 +90,7 @@ bool Corpus::analyzeVoice(int v, const SegmentationSettings& seg, const Analysis
             u.endMs = segments[size_t(si)].endMs;
             u.beginSample = msToSample(u.startMs, sampleRate, file.numSamples());
             u.endSample = msToSample(u.endMs, sampleRate, file.numSamples());
-            u.descr = segmentDescriptors(frames, segments[size_t(si)], v, si);
+            u.descr = segmentDescriptors(frames, segments[size_t(si)], v, si, as);
             units.push_back(u);
         }
         done += weight;
@@ -113,7 +118,7 @@ void Corpus::reanalyzeUnits(int v)
             {
                 u.beginSample = msToSample(u.startMs, sampleRate, file.numSamples());
                 u.endSample = msToSample(u.endMs, sampleRate, file.numSamples());
-                u.descr = segmentDescriptors(frames, { u.startMs, u.endMs }, v, u.unitIndex);
+                u.descr = segmentDescriptors(frames, { u.startMs, u.endMs }, v, u.unitIndex, as);
             }
     }
 }
@@ -170,6 +175,11 @@ json::Value segmentationToJson(const SegmentationSettings& s)
     c.set("OnsetMaximumSegmentDuration", s.onset.maxDurationMs);
     c.set("OnsetMarkStartOfBuffer", s.onset.startIsOnset);
     c.set("OnsetDetectionCalculationMode", int(s.onset.odfMode));
+    c.set("OnsetDetectionWindow", s.onset.detectionWindow == 0 ? 0 : s.onset.detectionWindow == 256 ? 1 : s.onset.detectionWindow == 512 ? 2 : 3);
+    c.set("OnsetRefinement", s.onset.refine);
+    c.set("GateDetectionWindow", s.gate.detectionWindow == 0 ? 0 : s.gate.detectionWindow == 256 ? 1 : s.gate.detectionWindow == 512 ? 2 : 3);
+    c.set("GateRefinement", s.gate.refine);
+    c.set("SegmentPreRoll", s.preRollMs);
     j.set("params", std::move(c));
     return j;
 }
@@ -207,6 +217,8 @@ json::Value analysisToJson(const AnalysisSettings& a)
     j.set("hopSizeNone", a.hopSizeNone);
     j.set("fftSize", a.fftSize);
     j.set("frameTimeAtCentre", a.frameTimeAtCentre);
+    j.set("robustStats", a.robustStats);
+    j.set("robustDropDb", a.robustDropDb);
     j.set("minFreq", a.minFreq);
     j.set("yinDownsampling", a.yinDownsampling);
     j.set("yinThreshold", a.yinThreshold);
@@ -229,6 +241,8 @@ AnalysisSettings analysisFromJson(const json::Value& j)
     a.hopSizeNone = int(num("hopSizeNone", a.hopSizeNone));
     a.fftSize = int(num("fftSize", a.fftSize));
     a.frameTimeAtCentre = num("frameTimeAtCentre", a.frameTimeAtCentre) != 0.0;
+    a.robustStats = num("robustStats", a.robustStats) != 0.0;
+    a.robustDropDb = num("robustDropDb", a.robustDropDb);
     a.minFreq = num("minFreq", a.minFreq);
     a.yinDownsampling = int(num("yinDownsampling", a.yinDownsampling));
     a.yinThreshold = num("yinThreshold", a.yinThreshold);

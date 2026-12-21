@@ -38,7 +38,9 @@ using UnitDescriptors = std::array<float, kNumUnitCols>;
 
 // Media dei frame il cui istante cade in [start, end). Se nessun frame cade nel segmento
 // (segmento più corto di un hop) si usa il frame che contiene l'inizio.
-UnitDescriptors segmentDescriptors(const FrameMatrix& frames, const Segment& seg, int voice, int unitId);
+// settings.robustStats sceglie fra media semplice (SKataRT) e statistica robusta contro gli outlier.
+UnitDescriptors segmentDescriptors(const FrameMatrix& frames, const Segment& seg, int voice, int unitId,
+                                   const AnalysisSettings& settings = {});
 
 // Le 8 colonne del corpus di SKataRT, nell'ordine di mubu.track:
 // Duration FrequencyMean EnergyMean PeriodicityMean AC1Mean LoudnessMean CentroidMean SpreadMean.
